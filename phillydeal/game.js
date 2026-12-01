@@ -33,7 +33,14 @@ const cardBand = (c, color) => {
   if (c.kind === "rent") return c.wild ? RAINBOW : `linear-gradient(90deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`;
   return c.action === "jsn" ? "#e0457b" : c.action === "dealbreaker" ? "#0b6e4f" : "#6b3fd6";
 };
-const cardEmoji = (c) => c.kind === "prop" ? EMO[c.color] : c.kind === "wild" ? "🃏" : c.kind === "money" ? "💵" : c.kind === "rent" ? "💸" : ACTIONS[c.action].emoji;
+const cardEmoji = (c) => c.kind === "prop" ? EMO[c.color]
+  : c.kind === "wild" ? (c.any ? "🌈" : `<span class="two">${EMO[c.colors[0]]}${EMO[c.colors[1]]}</span>`)
+  : c.kind === "money" ? "💵" : c.kind === "rent" ? (c.wild ? "🌈" : `<span class="two">${EMO[c.colors[0]]}${EMO[c.colors[1]]}</span>`)
+  : ACTIONS[c.action].emoji;
+const SEAT = ["#ffc145", "#ff6b9a", "#4da3ff", "#4fe39a", "#c77dff"];
+const AVATAR = ["🦅", "🥨", "🔔", "🧀", "🎸"];
+const CB = `<i class="minicb"></i>`;
+const stars = (n) => `<span class="stars">${[0, 1, 2].map((i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("")}</span>`;
 const cardTitle = (c) => c.kind === "money" ? `$${c.value}M` : c.kind === "wild" ? (c.any ? "Any Wild" : "Wild") :
   c.kind === "rent" ? (c.wild ? "Landlord Special" : "Rent Due") : c.name;
 const propLabel = (id) => { const c = CARDS[id]; return c.kind === "prop" ? c.name : c.any ? "Any Wild ★" : "Wild ★"; };
@@ -48,20 +55,36 @@ function cardHtml(id, cls = "", attrs = "") {
   </button>`;
 }
 
-function stackHtml(st, i, clickableWilds) {
-  const col = COLORS[st.color];
-  return `<div class="stack ${isFull(st) ? "full" : ""}">
-    <div class="sh" style="background:${col.hex};color:${col.ink}">
-      <span>${EMO[st.color]} ${esc(col.name)}</span><b>${Math.min(st.cards.length, col.size)}/${col.size}</b>
-    </div>
-    <div class="sb">
-      ${st.cards.map((id) => CARDS[id].kind === "wild" && clickableWilds
-        ? `<button class="wildchip" data-wild="${id}">${esc(propLabel(id))}</button>`
-        : `<div>${esc(propLabel(id))}</div>`).join("")}
-      <div class="rent">${st.house ? "🏠" : ""}${st.hotel ? "🏙️" : ""} rent $${rentOf(st)}M${isFull(st) ? " ★" : ""}</div>
-    </div>
+const shortName = (id) => { const c = CARDS[id]; return c.kind === "prop" ? c.name : c.any ? "Any Wild" : "Wild"; };
+
+/** A set on the table: mini cards fanned downward, with dashed slots still to fill. */
+function setHtml(st, { clickable = false, fresh = new Set() } = {}) {
+  const col = COLORS[st.color], full = isFull(st);
+  const cards = st.cards.map((id) => {
+    const c = CARDS[id], wild = c.kind === "wild";
+    const band = wild ? cardBand(c, st.color) : col.hex;
+    const tag = wild && clickable ? "button" : "div";
+    return `<${tag} class="mc ${wild ? "wild" : ""} ${fresh.has(id) ? "pop" : ""}" ${wild && clickable ? `data-wild="${id}"` : ""}>
+      <span class="mb" style="background:${band};color:${col.ink}">${esc(shortName(id))}${wild && clickable ? " ⇄" : ""}</span>
+      <span class="me">${EMO[st.color]}</span></${tag}>`;
+  }).join("");
+  const slots = Array.from({ length: Math.max(0, col.size - st.cards.length) }, () =>
+    `<div class="mc slot" style="--c:${col.hex}"><span class="mb">＋</span></div>`).join("");
+  return `<div class="tset ${full ? "full" : ""}">
+    <div class="tname" style="color:${col.hex}">${EMO[st.color]} ${esc(col.name)}</div>
+    <div class="tcards">${cards}${slots}</div>
+    <div class="tfoot">${full ? "✅ " : `${st.cards.length}/${col.size} · `}rent $${rentOf(st)}M${st.house ? " 🏠" : ""}${st.hotel ? "🏙️" : ""}</div>
   </div>`;
 }
+
+/** Compact set: one colored square per slot. */
+const miniSet = (st) => {
+  const col = COLORS[st.color];
+  return `<span class="ms ${isFull(st) ? "full" : ""}" title="${esc(col.name)}">${Array.from({ length: col.size }, (_, i) =>
+    `<i class="${i < st.cards.length ? "f" : ""}" style="--c:${col.hex}">${i < st.cards.length ? EMO[st.color] : ""}</i>`).join("")}${st.house ? "🏠" : ""}</span>`;
+};
+const bills = (s, u) => [...s.bank[u]].sort((a, b) => CARDS[b].value - CARDS[a].value)
+  .map((id) => `<i class="bill">$${CARDS[id].value}M</i>`).join("");
 
 startRoom({
   id: "phillydeal",
@@ -100,6 +123,20 @@ startRoom({
       else sfx.card();
       if (cur === me && current(prev) !== me && !s.finished) { sfx.turn(); buzz([20, 40, 20]); }
     }
+    const fresh = new Set(), bankFx = {};
+    if (prev && prev.order.join() === s.order.join()) {
+      for (const u of s.order) {
+        const had = new Set(prev.sets[u].flatMap((st) => st.cards));
+        s.sets[u].forEach((st) => st.cards.forEach((id) => { if (!had.has(id)) fresh.add(id); }));
+        const b0 = bankTotal(prev, u), b1 = bankTotal(s, u);
+        if (b1 !== b0) bankFx[u] = b1 > b0 ? "up" : "down";
+        const f0 = fullColors(prev, u).size, f1 = fullColors(s, u).size;
+        if (f1 > f0 && !s.finished) {
+          if (u === me) { setTimeout(() => { toast("🔔 Set complete!", "gold"); confetti(80); sfx.big(); }, 250); }
+          else setTimeout(() => { toast(`🔔 ${short(u)} got a set!`, "pink"); sfx.turn(); }, 250);
+        }
+      }
+    }
     if (prev && s.finished && !prev.finished) {
       if (s.winner === me) { toast("You win! 🔔🏆", "gold"); confetti(240); sfx.win(); }
       else { toast(`${name(s.winner)} wins!`, "pink"); sfx.lose(); }
@@ -127,23 +164,26 @@ startRoom({
       if (p.stage === "respond") return p.jsn % 2 ? `${t} said Yo, Nah! — ${a} deciding…` : `${t} is deciding on ${what}…`;
       return `${t} is paying ${a} $${p.amount}M…`;
     };
-    let status, sub = s.log ? `${name(s.log.uid)} ${esc(s.log.text)}` : "";
+    let status, sub = !s.log ? "" : s.log.text === "is up"
+      ? (s.log.uid === me ? "🎲 Your turn — you drew your cards" : `🎲 ${name(s.log.uid)} drew their cards`)
+      : `${name(s.log.uid)} ${esc(s.log.text)}`;
     if (s.finished) status = s.winner === me ? "🏆 You win!" : `🏆 ${name(s.winner)} wins!`;
     else if (p) status = pendingText();
     else if (myTurn) status = s.playsLeft ? "Your turn — tap a card to play it" : "No plays left — end your turn";
     else status = `${name(cur)}'s turn${online[cur] === false ? " (offline)" : ""}`;
 
-    // ---- opponents strip
-    const opps = (playing ? others(s, me) : s.order).map((u) => `
-      <button class="pchip ${u === cur && !s.finished ? "now" : ""} ${online[u] === false ? "offline" : ""}" data-player="${u}">
-        <div class="pn">${name(u)}</div>
-        <div class="pm">🃏${s.hands[u].length} · $${bankTotal(s, u)}M · ★${fullColors(s, u).size}</div>
-        <div class="pips">${s.sets[u].map((st) => `<i class="${isFull(st) ? "full" : ""}" style="background:${COLORS[st.color].hex};opacity:${0.35 + 0.65 * Math.min(1, st.cards.length / COLORS[st.color].size)}"></i>`).join("") || "<span class='muted'>no props</span>"}</div>
+    // ---- player zones
+    const seat = (u) => s.order.indexOf(u);
+    const short = (u) => esc((s.names[u] || "?").replace(/^🤖\s*/, ""));
+    const isBot = (u) => ctx.players.some((x) => x.uid === u && x.bot);
+    const avatar = (u) => isBot(u) ? "🤖" : AVATAR[seat(u) % AVATAR.length];
+    const oppList = playing ? others(s, me) : s.order;
+    const opps = oppList.map((u) => `
+      <button class="ozone ${u === cur && !s.finished ? "turn" : ""} ${online[u] === false ? "offline" : ""} ${s.winner === u ? "won" : ""}" data-player="${u}" style="--pc:${SEAT[seat(u) % SEAT.length]}">
+        <div class="oz-h"><span class="av">${avatar(u)}</span><b>${short(u)}</b>${u === cur && !s.finished ? `<span class="turnpill">TURN</span>` : ""}${stars(fullColors(s, u).size)}</div>
+        <div class="oz-sets">${s.sets[u].map(miniSet).join("") || `<span class="muted">no properties</span>`}
+          <span class="oz-m">${CB}${s.hands[u].length} <span class="money ${bankFx[u] || ""}">💵$${bankTotal(s, u)}M</span></span></div>
       </button>`).join("");
-
-    // ---- my table
-    const mySets = playing ? s.sets[me].map((st, i) => stackHtml(st, i, myTurn)).join("") : "";
-    const bankChips = playing ? [...s.bank[me]].sort((a, b) => CARDS[a].value - CARDS[b].value).map((id) => `<i>${CARDS[id].value}</i>`).join("") : "";
 
     // ---- hand
     const hand = playing ? [...s.hands[me]].sort((a, b) => kindRank(CARDS[a]) - kindRank(CARDS[b]) || CARDS[b].value - CARDS[a].value) : [];
@@ -156,17 +196,25 @@ startRoom({
 
     el.innerHTML = `
       <div class="screen pd">
-        <div class="pd-opps">${opps}</div>
-        <div class="pd-me">
-          <div class="bankrow"><span>🏦 <b>$${playing ? bankTotal(s, me) : 0}M</b></span><span class="bchips">${bankChips}</span>
-            <span class="muted small">🃏 ${s.deck.length} left</span></div>
-          <div class="stacks">${mySets || `<div class="muted empty">Your properties will show up here.</div>`}</div>
-        </div>
+        <div class="pd-opps n${oppList.length}">${opps}</div>
+        ${playing ? `<div class="myzone ${cur === me && !s.finished ? "turn" : ""} ${s.winner === me ? "won" : ""}" style="--pc:${SEAT[seat(me) % SEAT.length]}">
+          <div class="mz-h">
+            <span class="av">${avatar(me)}</span><b>${short(me)}'s Block</b>${stars(fullColors(s, me).size)}
+            <span class="money ${bankFx[me] || ""}">💵 <b>$${bankTotal(s, me)}M</b></span>
+          </div>
+          <div class="billrow">${bills(s, me) || `<span class="muted">Bank is empty — bank money cards to pay debts</span>`}</div>
+          <div class="tsets">${s.sets[me].map((st) => setHtml(st, { clickable: myTurn, fresh })).join("")
+            || `<div class="muted empty">🏘️ Lay down properties to start building your block.<br>Collect <b>3 complete sets</b> to win!</div>`}</div>
+        </div>` : ""}
         <div class="statusbar">${status}<span class="sub">${sub}</span></div>
-        <div class="pd-actions"><span class="dots">${dots}</span>${buttons.join("")}</div>
+        <div class="pd-actions"><span class="deckpill">${CB}${s.deck.length}</span><span class="dots">${dots}</span>${buttons.join("")}</div>
         <div class="hand dealhand">${handHtml}</div>
       </div>
       ${ui.sheet ? `<div class="pd-sheet"><div class="sheet">${sheetHtml(s, me, ctx)}</div></div>` : ""}`;
+
+    // shrink my sets until they fit without scrolling
+    const ts = el.querySelector(".myzone .tsets");
+    if (ts) for (const cls of ["compact", "tiny"]) { if (ts.scrollHeight <= ts.clientHeight + 1) break; ts.classList.add(cls); }
 
     // fan the hand
     const handEl = el.querySelector(".hand");
@@ -239,9 +287,10 @@ function sheetHtml(s, me, ctx) {
 
   if (sh.type === "player") {
     const u = sh.uid;
-    return `<h3>${name(u)}</h3>
-      <p class="muted">🃏 ${s.hands[u].length} in hand · 🏦 $${bankTotal(s, u)}M bank · ★ ${fullColors(s, u).size}/3 sets</p>
-      <div class="stacks">${s.sets[u].map((st, i) => stackHtml(st, i, false)).join("") || "<p class='muted'>No properties yet.</p>"}</div>
+    return `<h3>${esc(s.names[u] || "?")}'s Block ${stars(fullColors(s, u).size)}</h3>
+      <p class="muted">${CB}${s.hands[u].length} cards in hand · 💵 $${bankTotal(s, u)}M in the bank</p>
+      <div class="billrow">${bills(s, u)}</div>
+      <div class="tsets">${s.sets[u].map((st) => setHtml(st)).join("") || "<p class='muted'>No properties yet.</p>"}</div>
       <button class="ghost big" data-close>Close</button>`;
   }
 
