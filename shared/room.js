@@ -1,5 +1,6 @@
 // Shared lobby system: username + lobby name -> waiting room -> game.
 // Every game calls startRoom({...}) and only has to supply its rules and board.
+import { isMuted, setMuted, modal } from "./fx.js";
 import {
   db, getUser, ref, onValue, set, update, remove, get,
   runTransaction, onDisconnect, serverTimestamp,
@@ -42,11 +43,20 @@ export async function startRoom(game) {
 
   function header(extra = "") {
     return `<header class="topbar">
-      <a class="home" href="../">← Game Room</a>
-      <div class="title">${game.emoji || ""} ${esc(game.title)}</div>
-      <div class="extra">${extra}</div>
+      <a class="home" href="../" aria-label="Back to Game Room">‹ <span>Games</span></a>
+      <div class="title">${game.emoji || ""} ${esc(game.title)} ${extra}</div>
+      <div class="extra">
+        ${game.rules ? `<button class="icon" data-help aria-label="How to play">?</button>` : ""}
+        <button class="icon" data-mute aria-label="Sound">${isMuted() ? "🔇" : "🔊"}</button>
+      </div>
     </header>`;
   }
+  // Header buttons work on every screen.
+  root.addEventListener("click", (e) => {
+    if (e.target.closest("[data-help]")) modal(game.rules);
+    const m = e.target.closest("[data-mute]");
+    if (m) { setMuted(!isMuted()); m.textContent = isMuted() ? "🔇" : "🔊"; }
+  });
 
   function showJoin(error = "") {
     const savedName = localStorage.getItem(NAME_KEY) || "";
@@ -173,9 +183,10 @@ export async function startRoom(game) {
   }
 
   function showWaiting(lobby, players, ctx) {
+    document.body.classList.remove("in-game");
     const link = location.href;
     const canStart = !ctx.spectator && players.length >= game.minPlayers;
-    root.innerHTML = `${header(`<span class="pill">${esc(ctx.lobbyId)}</span>`)}
+    root.innerHTML = `${header()}
       <main class="card">
         <h2>Lobby: ${esc(ctx.lobbyId)}</h2>
         <p class="muted">Share this link, or have friends enter lobby name <b>${esc(ctx.lobbyId)}</b>.</p>
@@ -217,8 +228,9 @@ export async function startRoom(game) {
 
   let gameEl = null;
   function showGame(lobby, players, ctx) {
+    document.body.classList.add("in-game");
     if (!gameEl || !root.contains(gameEl)) {
-      root.innerHTML = `${header(`<span class="pill">${esc(ctx.lobbyId)}</span>`)}<main id="game"></main>`;
+      root.innerHTML = `${header()}<main id="game"></main>`;
       gameEl = root.querySelector("#game");
     }
     const me = players.find((p) => p.uid === ctx.uid);

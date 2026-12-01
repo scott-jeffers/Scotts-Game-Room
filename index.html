@@ -5,21 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Scott's Game Room</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+  <meta name="theme-color" content="#151022">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="shared/style.css">
 </head>
 <body>
   <header class="hero">
-    <h1>🎲 Scott's Game Room</h1>
-    <p class="muted">Pick a game, enter a name and a lobby, and send your friends the link — or add computer players and play solo.</p>
+    <div class="logo">🎲</div>
+    <h1>Scott's Game Room</h1>
+    <p class="muted">Pick a game, choose a lobby name, and send friends the link — or add computer players and play solo.</p>
   </header>
   <main class="grid">
-    <a class="tile" href="yahtzee/">
-      <span class="emoji">🎲</span><span class="name">Yahtzee</span><span class="meta">1–6 players</span>
+    <a class="tile" href="yahtzee/" style="--c1:#7a3cff;--c2:#3b1d86">
+      <span class="emoji">🎲</span><span class="name">Yahtzee</span><span class="meta">1–6 players · bots</span>
     </a>
-    <a class="tile" href="durak/">
+    <a class="tile" href="durak/" style="--c1:#1f9e63;--c2:#0f4a32">
       <span class="emoji">🃏</span><span class="name">Durak</span><span class="meta">2–6 players · classic or transfer</span>
     </a>
-    <a class="tile soon" href="#">
+    <a class="tile soon" href="#" style="--c1:#c2410c;--c2:#5a1e06">
       <span class="emoji">♟️</span><span class="name">Dice Chess</span><span class="meta">Coming soon</span>
     </a>
   </main>
