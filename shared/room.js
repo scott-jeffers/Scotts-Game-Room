@@ -1,0 +1,178 @@
+// Shared lobby system: username + lobby name -> waiting room -> game.
+// Every game calls startRoom({...}) and only has to supply its rules and board.
+import {
+  db, getUser, ref, onValue, set, update, remove, get,
+  runTransaction, onDisconnect, serverTimestamp,
+} from "./firebase.js";
+
+const NAME_KEY = "sgr:name";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export { esc };
+
+export function cleanLobbyId(s) {
+  return String(s || "").toLowerCase().trim()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+}
+
+/** Players sorted by join time: [{uid, name, online, joinedAt}] */
+export function playerList(lobby) {
+  const p = (lobby && lobby.players) || {};
+  return Object.entries(p)
+    .map(([uid, v]) => ({ uid, ...v }))
+    .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+}
+
+/**
+ * game = {
+ *   id: "yahtzee", title: "Yahtzee", emoji: "🎲",
+ *   minPlayers, maxPlayers,
+ *   newState(players) -> initial game state,
+ *   render(el, ctx)   -> draw the game; ctx = { uid, lobby, players, state, me, act, restart, isHost }
+ * }
+ */
+export async function startRoom(game) {
+  const root = document.getElementById("app");
+  document.title = `${game.title} · Scott's Game Room`;
+  const params = new URLSearchParams(location.search);
+  const presetLobby = cleanLobbyId(params.get("lobby"));
+
+  showJoin();
+
+  function header(extra = "") {
+    return `<header class="topbar">
+      <a class="home" href="../">← Game Room</a>
+      <div class="title">${game.emoji || ""} ${esc(game.title)}</div>
+      <div class="extra">${extra}</div>
+    </header>`;
+  }
+
+  function showJoin(error = "") {
+    const savedName = localStorage.getItem(NAME_KEY) || "";
+    root.innerHTML = `${header()}
+      <main class="card join">
+        <h1>${game.emoji || ""} ${esc(game.title)}</h1>
+        <p class="muted">Pick a name and a lobby. Friends who type the same lobby name join you.</p>
+        <label>Your name<input id="name" maxlength="20" autocomplete="nickname" value="${esc(savedName)}" placeholder="e.g. Scott"></label>
+        <label>Lobby name<input id="lobby" maxlength="30" autocapitalize="none" value="${esc(presetLobby)}" placeholder="e.g. pizza-night"></label>
+        <button id="go" class="primary big">Join lobby</button>
+        <p class="error">${esc(error)}</p>
+      </main>`;
+    const go = () => {
+      const name = root.querySelector("#name").value.trim().slice(0, 20);
+      const lobbyId = cleanLobbyId(root.querySelector("#lobby").value);
+      if (!name) return showJoin("Enter a name.");
+      if (!lobbyId) return showJoin("Enter a lobby name (letters and numbers).");
+      localStorage.setItem(NAME_KEY, name);
+      enter(name, lobbyId).catch((e) => { console.error(e); showJoin(e.message || String(e)); });
+    };
+    root.querySelector("#go").onclick = go;
+    root.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); }));
+    if (!savedName) root.querySelector("#name").focus();
+  }
+
+  async function enter(name, lobbyId) {
+    root.innerHTML = `${header()}<main class="card"><p>Connecting…</p></main>`;
+    const user = await getUser();
+    const uid = user.uid;
+    const lobbyRef = ref(db, `lobbies/${game.id}/${lobbyId}`);
+    const meRef = ref(db, `lobbies/${game.id}/${lobbyId}/players/${uid}`);
+
+    // Create the lobby if it doesn't exist yet.
+    await runTransaction(ref(db, `lobbies/${game.id}/${lobbyId}/meta`), (meta) =>
+      meta || { host: uid, status: "waiting", createdAt: Date.now() });
+
+    const snap = await get(lobbyRef);
+    const lobby = snap.val() || {};
+    const already = lobby.players && lobby.players[uid];
+    const count = Object.keys(lobby.players || {}).length;
+    const started = lobby.meta && lobby.meta.status !== "waiting";
+
+    let spectator = false;
+    if (!already && (started || count >= game.maxPlayers)) {
+      spectator = true; // game running or full: watch instead
+    } else {
+      await update(meRef, { name, online: true, ...(already ? {} : { joinedAt: Date.now() }) });
+      onDisconnect(ref(db, `lobbies/${game.id}/${lobbyId}/players/${uid}/online`)).set(false);
+      // Mark online again whenever the connection comes back.
+      onValue(ref(db, ".info/connected"), (s) => {
+        if (s.val() === true) {
+          set(ref(db, `lobbies/${game.id}/${lobbyId}/players/${uid}/online`), true);
+          onDisconnect(ref(db, `lobbies/${game.id}/${lobbyId}/players/${uid}/online`)).set(false);
+        }
+      });
+    }
+
+    const url = new URL(location.href);
+    url.searchParams.set("lobby", lobbyId);
+    history.replaceState(null, "", url);
+
+    const stateRef = ref(db, `lobbies/${game.id}/${lobbyId}/state`);
+    const metaRef = ref(db, `lobbies/${game.id}/${lobbyId}/meta`);
+
+    const ctxBase = {
+      uid, lobbyId, spectator,
+      /** Atomically change the game state: act(state => newState). Return undefined to cancel. */
+      act: (fn) => runTransaction(stateRef, (s) => (s == null ? undefined : fn(structuredClone(s)))),
+      restart: async (players) => {
+        await set(stateRef, game.newState(players));
+        await update(metaRef, { status: "playing" });
+      },
+      leave: async () => {
+        await remove(meRef);
+        location.href = "../";
+      },
+    };
+
+    onValue(lobbyRef, (s) => {
+      const data = s.val();
+      if (!data) return showJoin("This lobby was closed.");
+      const players = playerList(data);
+      const status = (data.meta && data.meta.status) || "waiting";
+      if (status === "waiting" || !data.state) showWaiting(data, players, ctxBase);
+      else showGame(data, players, ctxBase);
+    });
+  }
+
+  function showWaiting(lobby, players, ctx) {
+    const link = location.href;
+    const canStart = !ctx.spectator && players.length >= game.minPlayers;
+    root.innerHTML = `${header(`<span class="pill">${esc(ctx.lobbyId)}</span>`)}
+      <main class="card">
+        <h2>Lobby: ${esc(ctx.lobbyId)}</h2>
+        <p class="muted">Share this link, or have friends enter lobby name <b>${esc(ctx.lobbyId)}</b>.</p>
+        <div class="share"><input readonly value="${esc(link)}"><button id="copy">Copy</button></div>
+        <h3>Players (${players.length}/${game.maxPlayers})</h3>
+        <ul class="players">${players.map((p) => `
+          <li class="${p.online ? "" : "offline"}">
+            <span class="dot"></span>${esc(p.name)}${p.uid === ctx.uid ? " <span class='muted'>(you)</span>" : ""}
+            ${lobby.meta && lobby.meta.host === p.uid ? " <span class='pill'>host</span>" : ""}
+          </li>`).join("")}</ul>
+        ${ctx.spectator ? `<p class="muted">Lobby is full — you're watching.</p>` : ""}
+        <button id="start" class="primary big" ${canStart ? "" : "disabled"}>
+          ${players.length < game.minPlayers ? `Need ${game.minPlayers}+ players` : "Start game"}
+        </button>
+        ${ctx.spectator ? "" : `<button id="leave" class="ghost">Leave lobby</button>`}
+      </main>`;
+    root.querySelector("#copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(link); root.querySelector("#copy").textContent = "Copied!"; } catch {}
+    };
+    root.querySelector("#start").onclick = () => ctx.restart(players);
+    const lv = root.querySelector("#leave");
+    if (lv) lv.onclick = ctx.leave;
+  }
+
+  let gameEl = null;
+  function showGame(lobby, players, ctx) {
+    if (!gameEl || !root.contains(gameEl)) {
+      root.innerHTML = `${header(`<span class="pill">${esc(ctx.lobbyId)}</span>`)}<main id="game"></main>`;
+      gameEl = root.querySelector("#game");
+    }
+    const me = players.find((p) => p.uid === ctx.uid);
+    game.render(gameEl, {
+      ...ctx, lobby, players, me,
+      state: lobby.state,
+      isHost: lobby.meta && lobby.meta.host === ctx.uid,
+      backToLobby: () => update(ref(db, `lobbies/${game.id}/${ctx.lobbyId}/meta`), { status: "waiting" }),
+    });
+  }
+}

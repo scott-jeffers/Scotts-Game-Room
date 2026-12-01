@@ -1,0 +1,14 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "lobbies": {
+      "$game": {
+        "$lobby": {
+          ".read": "auth != null",
+          ".write": "auth != null && $game.length <= 30 && $lobby.length <= 30"
+        }
+      }
+    }
+  }
+}
