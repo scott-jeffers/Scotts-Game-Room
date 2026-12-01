@@ -176,7 +176,7 @@ export async function startRoom(game) {
           ctx.act((s) => game.botMove(s, b.uid, b.level || "medium"))
             .then((r) => { if (!r.committed && latest) driveBots(latest, playerList(latest), ctx); })
             .catch(console.error);
-        }, game.botDelay || 900);
+        }, (typeof game.botDelay === "function" ? game.botDelay(lobby.state) : game.botDelay) || 900);
         return;
       }
     }
