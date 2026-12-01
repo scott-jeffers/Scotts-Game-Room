@@ -1,6 +1,7 @@
 // Shared lobby system: username + lobby name -> waiting room -> game.
 // Every game calls startRoom({...}) and only has to supply its rules and board.
 import { isMuted, setMuted, modal } from "./fx.js";
+import { VERSION } from "./version.js";
 import {
   db, getUser, ref, onValue, set, update, remove, get,
   runTransaction, onDisconnect, serverTimestamp,
@@ -11,6 +12,9 @@ const BOT_NAMES = ["🤖 Robo", "🤖 Chip", "🤖 Pixel", "🤖 Byte", "🤖 Gi
 const LEVELS = ["easy", "medium", "hard"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export { esc };
+
+const versionTag = (game) =>
+  `<p class="ver">Scott's Game Room v${VERSION}${game.version ? ` · ${esc(game.title)} v${esc(game.version)}` : ""}</p>`;
 
 /** An option's current value: what the lobby set, else the option's default (`def`), else off. */
 function optionValue(o, lobby) {
@@ -75,6 +79,7 @@ export async function startRoom(game) {
         <label>Lobby name<input id="lobby" maxlength="30" autocapitalize="none" value="${esc(presetLobby)}" placeholder="e.g. pizza-night"></label>
         <button id="go" class="primary big">Join lobby</button>
         <p class="error">${esc(error)}</p>
+        ${versionTag(game)}
       </main>`;
     const go = () => {
       const name = root.querySelector("#name").value.trim().slice(0, 20);
@@ -225,6 +230,7 @@ export async function startRoom(game) {
           ${players.length < game.minPlayers ? `Need ${game.minPlayers}+ players` : "Start game"}
         </button>
         ${ctx.spectator ? "" : `<button id="leave" class="ghost">Leave lobby</button>`}
+        ${versionTag(game)}
       </main>`;
     root.querySelector("#copy").onclick = async () => {
       try { await navigator.clipboard.writeText(link); root.querySelector("#copy").textContent = "Copied!"; } catch {}

@@ -5,6 +5,7 @@ import {
   canAttack, canTransfer, beats, suitOf, rv, SUIT_SYM, isActive, roomToAttack,
 } from "./logic.js";
 import { narrate, ANNOUNCER } from "./announcer.js";
+import { db, ref, set } from "../shared/firebase.js";
 
 const RULES = `<h2>🃏 How to play Durak</h2>
 <p class="muted">Get rid of all your cards. The last player holding cards is the <b>durak</b> (the fool)!</p>
@@ -34,6 +35,12 @@ const incoming = {};      // my card -> time it may be shown (it's still "flying
 let vic = { cur: null, until: 0, queue: [] };
 let vicTimer = null;
 let doneKey = "", doneAt = 0, doneTimer = null, proxyTimer = null;
+const SORT_KEY = "sgr:durak:sort";
+let sortMode = localStorage.getItem(SORT_KEY) === "rank" ? "rank" : "suit";
+const EMOTES = ["😂", "😎", "🔥", "😱", "👏", "😭", "🙏", "😤", "🤡", "🫡"];
+let emoteSeen = null;       // uid -> last emote time we've shown
+let pickerOpen = false;
+let lastEmoteAt = 0;
 
 const red = (c) => suitOf(c) === "H" || suitOf(c) === "D";
 const face = (c) => `<span class="rank">${c[0] === "T" ? "10" : c[0]}</span><span class="suit">${SUIT_SYM[suitOf(c)]}</span>`;
@@ -46,6 +53,7 @@ const center = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 startRoom({
   id: "durak",
   title: "Durak",
+  version: "2.1",
   emoji: "🃏",
   minPlayers: 2,
   maxPlayers: 6,
@@ -74,6 +82,17 @@ startRoom({
     const runner = humans.find((p) => p.uid === (ctx.lobby.meta || {}).host) || humans[0];
     const amRunner = !!runner && runner.uid === me;
     const sameGame = prev && prev.order.join() === s.order.join() && prev.seed === s.seed;
+
+    // ---------- emote reactions ----------
+    const sendEmote = (uid, e) => {
+      const t = Date.now();
+      if (uid === me) { emoteSeen = emoteSeen || {}; emoteSeen[uid] = t; floatEmote(el, uid, e, me); }
+      set(ref(db, `lobbies/durak/${ctx.lobbyId}/emotes/${uid}`), { e, t }).catch((err) => { console.error(err); toast("Reaction didn't send", "pink"); });
+    };
+    const em = ctx.lobby.emotes || {};
+    if (emoteSeen === null) emoteSeen = Object.fromEntries(Object.entries(em).map(([u, v]) => [u, v && v.t]));
+    const arrivals = [];
+    for (const [u, v] of Object.entries(em)) if (v && v.t !== emoteSeen[u]) { emoteSeen[u] = v.t; arrivals.push([u, v.e]); }
 
     // ---------- what changed since last time ----------
     const newEvents = seenEv === null || !sameGame ? [] : s.events.filter((e) => e.n > seenEv);
@@ -105,8 +124,11 @@ startRoom({
       }
     }
 
-    const hand = playing ? [...s.hands[me]].sort((a, b) =>
-      (suitOf(a) === T) - (suitOf(b) === T) || SUIT_ORDER(a) - SUIT_ORDER(b) || rv(a) - rv(b)) : [];
+    // Hand order: "suit" = grouped by suit, trumps on the right (default);
+    // "rank" = trumps on the left, then everything else grouped by rank.
+    const bySuit = (a, b) => (suitOf(a) === T) - (suitOf(b) === T) || SUIT_ORDER(a) - SUIT_ORDER(b) || rv(a) - rv(b);
+    const byRank = (a, b) => (suitOf(b) === T) - (suitOf(a) === T) || rv(a) - rv(b) || SUIT_ORDER(a) - SUIT_ORDER(b);
+    const hand = playing ? [...s.hands[me]].sort(sortMode === "rank" ? byRank : bySuit) : [];
     if (selected && !hand.includes(selected)) selected = null;
     const open = s.table.map((p, i) => [p, i]).filter(([p]) => !p.d);
     const amDef = me === s.defender && !s.finished;
@@ -219,7 +241,12 @@ startRoom({
           <div class="table-cards">${table || `<div class="empty-msg">${s.finished ? "" : "Table is clear"}</div>`}</div>
         </div>
         <div class="statusbar">${status}<span class="sub">${s.log ? `${name(s.log.uid)} ${esc(s.log.text)}` : "&nbsp;"}</span></div>
-        <div class="dk-actions">${buttons.join("")}</div>
+        <div class="dk-actions">
+          ${playing ? `<button class="tool" id="sort" title="Change how your hand is sorted">${sortMode === "rank" ? "⇅ Rank" : "⇅ Suit"}</button>` : `<span class="tool-sp"></span>`}
+          <div class="mid">${buttons.join("")}</div>
+          ${playing ? `<button class="tool" id="emo" title="Send a reaction">😀</button>` : `<span class="tool-sp"></span>`}
+        </div>
+        ${playing ? `<div class="dk-emotes" ${pickerOpen ? "" : "hidden"}>${EMOTES.map((e) => `<button data-emote="${e}">${e}</button>`).join("")}</div>` : ""}
         <div class="hand">${mine}</div>
       </div>`;
 
@@ -268,7 +295,33 @@ startRoom({
       pumpVic(el);
     }
 
+    // ---------- reactions: show new ones; bots react to big moments ----------
+    arrivals.forEach(([u, e], k) => setTimeout(() => floatEmote(el, u, e, me), k * 120));
+    if (amRunner) {
+      const bots = new Set(ctx.players.filter((p) => p.bot).map((p) => p.uid));
+      for (const e of newEvents) {
+        if (!bots.has(e.u)) continue;
+        const r = e.t === "took" && e.k >= 5 ? "😭" : e.t === "out" ? "😎" : e.t === "finish" ? "😤"
+          : e.t === "transfer" ? "😂" : e.t === "beat" && Math.random() < 0.12 ? "😎" : null;
+        if (r) setTimeout(() => sendEmote(e.u, r), 900 + Math.random() * 700);
+      }
+    }
+
     // ---------- input ----------
+    el.querySelector("#sort")?.addEventListener("click", () => {
+      sortMode = sortMode === "rank" ? "suit" : "rank";
+      localStorage.setItem(SORT_KEY, sortMode); sfx.tap(); rerender();
+    });
+    const picker = el.querySelector(".dk-emotes");
+    const setPicker = (o) => { pickerOpen = o; if (picker) picker.hidden = !o; };
+    el.querySelector("#emo")?.addEventListener("click", (e) => { e.stopPropagation(); setPicker(!pickerOpen); sfx.tap(); });
+    el.querySelector(".screen")?.addEventListener("click", (e) => { if (pickerOpen && !e.target.closest(".dk-emotes, #emo")) setPicker(false); });
+    picker?.querySelectorAll("[data-emote]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation(); setPicker(false);
+      if (Date.now() - lastEmoteAt < 1000) return;
+      lastEmoteAt = Date.now();
+      sendEmote(me, b.dataset.emote);
+    }));
     handEl.querySelectorAll(".pc").forEach((b) => b.addEventListener("click", () => {
       const c = b.dataset.c;
       if (amAtt) { if (canAttack(s, me, c)) act((st) => attack(st, me, c)); return; }
@@ -385,6 +438,19 @@ function pumpVic(el) {
   if (next.sticker) sticker(next.sticker);
   setTimeout(() => { if (vic.cur === next) { const b = document.querySelector(".dk .vic"); if (b && Date.now() >= vic.until) b.classList.remove("on"); } }, 3650);
   if (vic.queue.length) vicTimer = setTimeout(() => pumpVic(el), 1700);
+}
+
+/** A reaction floats up from that player's spot (their chip, or just above your hand). */
+function floatEmote(el, u, emoji, me) {
+  const r = u === me ? el.querySelector(".hand")?.getBoundingClientRect() : el.querySelector(`.opp[data-u="${CSS.escape(u)}"]`)?.getBoundingClientRect();
+  if (!r) return;
+  const b = document.createElement("div");
+  b.className = "fx-emote";
+  b.textContent = emoji;
+  Object.assign(b.style, { left: `${r.left + r.width / 2}px`, top: `${u === me ? r.top : r.bottom - 10}px` });
+  document.body.appendChild(b);
+  sfx.tap();
+  setTimeout(() => b.remove(), 2700);
 }
 
 /** A big comic emoji that bounces over the table. */

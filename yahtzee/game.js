@@ -37,6 +37,7 @@ let lastEmoteAt = 0;
 startRoom({
   id: "yahtzee",
   title: "Yahtzee",
+  version: "1.3",
   emoji: "🎲",
   minPlayers: 1,
   maxPlayers: 6,

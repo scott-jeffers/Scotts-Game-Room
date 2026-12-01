@@ -46,5 +46,25 @@
   animation-name: drain; animation-timing-function: linear; animation-fill-mode: both; }
 @keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
-.pile .info { white-space: nowrap; }
 .pile .deckinfo { font-size: .62rem; opacity: .75; }
+
+/* ---- action row: sort toggle · buttons · reactions ---- */
+.dk-actions { justify-content: space-between; gap: .4rem; position: relative; }
+.dk-actions .mid { display: flex; gap: .5rem; justify-content: center; flex: 1; min-width: 0; }
+.dk-actions .tool { flex: none; padding: .35em .6em; font-size: .78rem; border-radius: 999px; background: #ffffff0d; }
+.dk-actions #emo { font-size: 1.05rem; padding: .2em .45em; }
+.dk-actions .tool-sp { width: 1px; }
+.dk-emotes { position: fixed; left: 50%; bottom: calc(var(--ch, 90px) + 70px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 8px; width: min(92vw, 340px);
+  background: #2e2548f2; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px #000a; animation: up .18s ease-out; }
+.dk-emotes[hidden] { display: none; }
+.dk-emotes button { font-size: 1.55rem; width: 46px; height: 46px; padding: 0; border-radius: 12px; background: #ffffff10; border: none; }
+.fx-emote { position: fixed; z-index: 46; pointer-events: none; font-size: 2.4rem; line-height: 1; transform: translate(-50%, -50%);
+  filter: drop-shadow(0 4px 8px #000a); animation: fxemote 2.6s ease-out forwards; }
+@keyframes fxemote {
+  0%   { transform: translate(-50%, -30%) scale(.2); opacity: 0; }
+  14%  { transform: translate(-50%, -60%) scale(1.35); opacity: 1; }
+  24%  { transform: translate(-50%, -60%) scale(1) rotate(-8deg); }
+  36%  { transform: translate(-50%, -70%) rotate(8deg); }
+  80%  { opacity: 1; }
+  100% { transform: translate(-50%, -190%) scale(.9); opacity: 0; } }

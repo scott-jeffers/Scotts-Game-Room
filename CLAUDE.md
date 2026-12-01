@@ -17,6 +17,10 @@ More than one Claude chat may be editing this repo at once.
 - `trivia/data/` is rewritten every night by the "Refresh trivia questions" GitHub Action — don't hand-edit it;
   change `generate.mjs` instead. Expect bot commits on `main`; rebase over them.
 
+## Versioning
+- `shared/version.js` holds the site version shown on every lobby screen. Bump it when you ship
+  (patch for fixes, minor for new features or games). A game may also set `version: "x.y"` in `startRoom({...})`.
+
 ## Conventions
 - Mobile-first: games fit one screen (`body.in-game`, `.screen`), big buttons in the thumb zone.
 - Escape all user/data text with `esc()` before putting it in HTML.
