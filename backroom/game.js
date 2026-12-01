@@ -1,0 +1,839 @@
+// Back Room — solo hub, Free Run and Daily. Firebase is only used for the Daily leaderboard.
+import * as L from "./logic.js";
+import { cardHTML, charTile, bigChar, bigItem, itemTile, esc, upgradeLine, sellPrice } from "./cards.js";
+import { sfx as baseSfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
+
+const app = document.getElementById("app");
+const K = { free: "backroom:free", daily: "backroom:daily", stats: "backroom:stats", prefs: "backroom:prefs", name: "sgr:name" };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const fmt = (n) => {
+  n = Math.floor(n || 0);
+  if (Math.abs(n) >= 1e7) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1).replace(/\.0$/, "") + "M";
+  return n.toLocaleString("en-US");
+};
+const fmtM = (m) => (Number.isInteger(m) ? String(m) : m < 100 ? m.toFixed(1).replace(/\.0$/, "") : fmt(m));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const prettyDate = (s) => new Date(s + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+let prefs = { speed: 1, four: false, ...load(K.prefs, {}) };
+const setPref = (k, v) => { prefs[k] = v; save(K.prefs, prefs); applyPrefs(); };
+function applyPrefs() {
+  document.documentElement.style.setProperty("--speed", String(1 / prefs.speed));
+  document.body.classList.toggle("four", !!prefs.four);
+}
+applyPrefs();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms / prefs.speed));
+let skipping = false;
+const beat = (ms) => (skipping ? Promise.resolve() : wait(ms));
+
+// ------------------------------------------------------------------ sound
+let ac = null;
+function actx() {
+  if (isMuted()) return null;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); return ac; } catch { return null; }
+}
+function tone(f, dur = 0.08, type = "triangle", vol = 0.1, delay = 0, slide = 0) {
+  const a = actx(); if (!a) return;
+  const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const sfx = {
+  ...baseSfx,
+  select: () => tone(880, 0.04, "triangle", 0.05),
+  chip: (i) => { tone(520 * Math.pow(1.06, Math.min(i, 24)), 0.07, "triangle", 0.09); tone(1600 * Math.pow(1.06, Math.min(i, 24)), 0.03, "square", 0.02); },
+  mult: (i) => tone(330 * Math.pow(1.06, Math.min(i, 24)), 0.11, "sawtooth", 0.05, 0, 1.4),
+  xmult: () => { tone(90, 0.28, "sine", 0.35, 0, 0.6); tone(180, 0.18, "square", 0.05, 0.02, 0.5); buzz(25); },
+  money: () => { tone(1318, 0.07, "square", 0.05); tone(1760, 0.12, "square", 0.05, 0.07); },
+  shatter: () => { for (let i = 0; i < 5; i++) tone(2400 + i * 300, 0.05, "square", 0.03, i * 0.02); },
+  total: () => { tone(392, 0.12, "triangle", 0.1); tone(523, 0.12, "triangle", 0.1, 0.08); tone(784, 0.25, "triangle", 0.12, 0.16); },
+};
+
+// ------------------------------------------------------------------ header
+function header(title = "Back Room", back = "../", backLabel = "Games") {
+  return `<header class="topbar">
+    <a class="home" href="${back}" data-nav aria-label="Back">‹ <span>${backLabel}</span></a>
+    <div class="title">${title}</div>
+    <div class="extra">
+      <button class="icon" data-help aria-label="How to play">?</button>
+      <button class="icon" data-mute aria-label="Sound">${isMuted() ? "🔇" : "🔊"}</button>
+    </div>
+  </header>`;
+}
+const RULES = `<h2>How to play Back Room</h2>
+<ul>
+  <li>Each round you hold 8 cards and get <b>4 plays</b> and <b>3 discards</b> to beat the target score.</li>
+  <li>Play 1 to 5 cards. The best poker hand among them scores: <b style="color:var(--chips)">chips</b> × <b style="color:var(--mult)">mult</b>.</li>
+  <li>Only the cards that make the hand add their chips. A, K, Q, J are worth 11, 10, 10, 10.</li>
+  <li><b>Characters</b> (up to 5) add chips, mult or <b style="color:var(--xmult)">xMult</b>. They score left to right, so drag them into the best order: +mult before xMult.</li>
+  <li>The hand you play most each round <b>levels up for free</b>. Tips level hands too.</li>
+  <li>After each round, spend money in the shop. You earn $1 interest for every $5 you hold (up to $5).</li>
+  <li><b>High Roller</b> rounds (3, 6 and 8) add a twist, shown before you play.</li>
+  <li><b>Free Run</b>: practise as much as you like, retry lost rounds. <b>Daily</b>: one attempt, same deal for everyone.</li>
+</ul>`;
+app.addEventListener("click", (e) => {
+  if (e.target.closest("[data-help]")) modal(RULES);
+  const m = e.target.closest("[data-mute]");
+  if (m) { setMuted(!isMuted()); m.textContent = isMuted() ? "🔇" : "🔊"; }
+  const nav = e.target.closest("[data-nav]");
+  if (nav && nav.getAttribute("href") === "#hub") { e.preventDefault(); showHub(); }
+});
+
+// ------------------------------------------------------------------ state
+let run = null;       // the run being played
+let slot = null;      // "free" | "daily"
+let sel = [];         // selected card ids, in tap order
+let busy = false;     // animation in progress
+let armed = null;     // index of a Trick waiting for cards
+let lastPlay = null;  // last scoring result (for the breakdown)
+
+function persist() {
+  if (!run) return;
+  if (slot === "daily") { const d = load(K.daily, {}); d.run = run; save(K.daily, d); }
+  else save(K.free, run);
+}
+function bumpStats(r) {
+  const s = load(K.stats, { runs: 0, wins: 0, bestRound: 0, bestHand: null });
+  s.runs++;
+  if (r.over && r.over.won) s.wins++;
+  const reached = r.over && r.over.won ? r.round : r.round - 1;
+  s.bestRound = Math.max(s.bestRound || 0, reached);
+  if (r.stats.best && (!s.bestHand || r.stats.best.score > s.bestHand.score)) s.bestHand = { score: r.stats.best.score, type: r.stats.best.type };
+  save(K.stats, s);
+}
+
+// ------------------------------------------------------------------ hub
+function fanHTML() {
+  const cs = [{ r: 14, s: "S" }, { r: 13, s: "H" }, { r: 12, s: "D" }, { r: 11, s: "C" }, { r: 10, s: "H" }];
+  return cs.map((c, i) => cardHTML(c).replace('class="pc', `style="transform:translateX(-50%) rotate(${(i - 2) * 11}deg)" class="pc`)).join("");
+}
+function showHub() {
+  document.body.classList.remove("in-game");
+  document.title = "Back Room · Scott's Game Room";
+  run = null; slot = null;
+  const free = load(K.free, null);
+  const freeLive = free && (free.phase === "play" || free.phase === "shop" || free.phase === "pick");
+  const d = load(K.daily, {});
+  const dToday = d.date === today() ? d : null;
+  const dState = !dToday ? "new" : dToday.result ? "done" : "live";
+  const st = load(K.stats, { runs: 0, wins: 0, bestRound: 0, bestHand: null });
+  app.innerHTML = `${header()}
+  <main class="br-hub">
+    <section class="br-hero"><div class="fan">${fanHTML()}</div><h1>Back Room</h1><p class="tag">Poker hands, rotten odds, ridiculous scores.</p></section>
+    ${freeLive ? `<button class="mode-btn" id="resume"><span class="ic">▶</span><span><b>Continue Free Run</b><small>Round ${free.round} · $${free.money} · seed ${esc(free.seed)}</small></span><span class="go">›</span></button>` : ""}
+    <button class="mode-btn" id="free"><span class="ic">♠</span><span><b>Free Run</b><small>Unranked · unlimited tries · testing switches</small></span><span class="go">›</span></button>
+    <button class="mode-btn" id="daily"><span class="ic" style="color:#ff6b6b">♦</span><span><b>Daily</b><small>${
+      dState === "done" ? `Done today: reached round ${dToday.result.round} · best hand ${fmt(dToday.result.best)}`
+      : dState === "live" ? `In progress: round ${dToday.run.round}. One attempt a day.`
+      : `${prettyDate(today())} · same deal for everyone · one attempt`}</small></span><span class="go">›</span></button>
+    <button class="mode-btn" disabled><span class="ic">♣</span><span><b>Play with friends</b><small>Same deal, shared draft, 3 lives · coming next</small></span><span class="go"></span></button>
+    <section class="panel"><div class="statrow">
+      <div><b class="num">${st.runs || 0}</b><span>runs</span></div>
+      <div><b class="num">${st.bestRound || 0}</b><span>best round</span></div>
+      <div><b class="num">${st.bestHand ? fmt(st.bestHand.score) : "–"}</b><span>best hand</span></div></div></section>
+    <section class="panel"><h3>Today's Daily leaderboard</h3><div id="board"><p class="muted small">Loading…</p></div></section>
+    <section class="panel"><h3>Settings</h3>
+      <div class="switch"><span>Four-colour deck<br><small class="muted">Blue ♦ and green ♣</small></span><input type="checkbox" id="four" ${prefs.four ? "checked" : ""}></div>
+      <div class="switch" style="border:0"><span>Animation speed</span><div class="seg" id="speed" style="width:150px">${[1, 2, 4].map((v) => `<button data-v="${v}" class="${prefs.speed === v ? "on" : ""}">${v}x</button>`).join("")}</div></div>
+    </section>
+  </main>`;
+  app.querySelector("#resume")?.addEventListener("click", () => { slot = "free"; run = free; startGame(); });
+  app.querySelector("#free").addEventListener("click", showSetup);
+  app.querySelector("#daily").addEventListener("click", () => {
+    if (dState === "done") return showDailyResult(dToday);
+    slot = "daily";
+    if (dState === "live") run = dToday.run;
+    else {
+      run = L.newRun({ seed: `D-${today()}`, mode: "daily", endless: true });
+      save(K.daily, { date: today(), run, result: null });
+    }
+    startGame();
+  });
+  app.querySelector("#four").addEventListener("change", (e) => setPref("four", e.target.checked));
+  app.querySelectorAll("#speed button").forEach((b) => b.addEventListener("click", () => {
+    setPref("speed", Number(b.dataset.v)); app.querySelectorAll("#speed button").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  renderBoard(today(), app.querySelector("#board"));
+}
+
+// ------------------------------------------------------------------ Daily leaderboard
+let fb = null;
+async function firebase() {
+  if (!fb) fb = import("../shared/firebase.js").then(async (m) => ({ ...m, user: await m.getUser() }));
+  return fb;
+}
+const boardPath = (date) => `lobbies/backroom-daily/d-${date}/players`;
+async function renderBoard(date, el) {
+  if (!el) return;
+  try {
+    const f = await firebase();
+    const snap = await f.get(f.ref(f.db, boardPath(date)));
+    const rows = Object.entries(snap.val() || {}).map(([uid, v]) => ({ uid, ...v }))
+      .sort((a, b) => b.round - a.round || b.best - a.best);
+    if (!rows.length) { el.innerHTML = `<p class="muted small">No one has finished today's Daily yet.</p>`; return; }
+    el.innerHTML = `<ol class="board">${rows.slice(0, 15).map((r, i) => `<li class="${r.uid === f.user.uid ? "me" : ""}">
+      <span class="rk">${i + 1}</span><span>${esc(r.name || "Player")}</span><span class="num">Rd ${r.round} · ${fmt(r.best)}</span></li>`).join("")}</ol>`;
+  } catch { el.innerHTML = `<p class="muted small">The leaderboard is offline right now.</p>`; }
+}
+async function submitDaily(date, result) {
+  const name = (localStorage.getItem(K.name) || "").trim();
+  if (!name) return false;
+  try {
+    const f = await firebase();
+    await f.set(f.ref(f.db, `${boardPath(date)}/${f.user.uid}`), { name: name.slice(0, 20), round: result.round, best: result.best, ts: Date.now() });
+    return true;
+  } catch { return false; }
+}
+function showDailyResult(d) {
+  const r = d.result;
+  overlay(`<h2>Today's Daily</h2>
+    <div class="big-score num">Round ${r.round}</div>
+    <div class="sub">Best hand ${fmt(r.best)}${r.hand ? ` · ${esc(L.HANDS[r.hand].name)}` : ""}</div>
+    <h3 style="color:var(--brass-2);margin:.6rem 0 .3rem">Leaderboard</h3><div id="board2"><p class="muted small">Loading…</p></div>
+    <p class="muted small center">A new Daily deals at midnight. Practise in Free Run meanwhile.</p>
+    <button class="primary big" data-close>Back</button>`, { onClose: () => {} });
+  renderBoard(d.date, document.querySelector("#board2"));
+}
+
+// ------------------------------------------------------------------ Free Run setup
+function showSetup() {
+  document.body.classList.remove("in-game");
+  const o = { seedMode: "random", seed: "", length: "standard", endless: false, startRound: 1, money: 4, sandbox: false, breakdown: false, ...load("backroom:setup", {}) };
+  const seg = (key, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${o[key] === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  app.innerHTML = `${header("Free Run", "#hub", "Back")}
+  <main class="br-hub setup">
+    <section class="panel"><div class="kicker">Unranked</div><h3 style="margin-top:.2rem">Free Run</h3>
+      <p class="muted small" style="margin:.2rem 0 0">Play as often as you like. Losing a round lets you retry it. Nothing here touches the Daily.</p></section>
+    <section class="panel">
+      <label>Deal${seg("seedMode", [["random", "Random"], ["daily", "Today's Daily"], ["typed", "Typed seed"]])}</label>
+      <label id="seedrow" style="${o.seedMode === "typed" ? "" : "display:none"}">Seed<input type="text" id="seed" maxlength="24" value="${esc(o.seed)}" placeholder="e.g. 7K2QHX" autocapitalize="characters"></label>
+      <label>Length${seg("length", [["quick", "Quick · 5 rounds"], ["standard", "Standard · 8"]])}</label>
+      <div class="switch"><span>Endless<br><small>Keep going after the last round</small></span><input type="checkbox" data-sw="endless" ${o.endless ? "checked" : ""}></div>
+    </section>
+    <section class="panel"><h3>Testing switches</h3>
+      <div class="row2"><label>Start at round<input type="number" id="startRound" min="1" max="30" value="${o.startRound}"></label>
+      <label>Starting money<input type="number" id="money" min="0" max="999" value="${o.money}"></label></div>
+      <div class="switch"><span>Sandbox<br><small>Shop is free; add any Character or item</small></span><input type="checkbox" data-sw="sandbox" ${o.sandbox ? "checked" : ""}></div>
+      <div class="switch" style="border:0"><span>Score breakdown<br><small>Step-by-step maths after every hand</small></span><input type="checkbox" data-sw="breakdown" ${o.breakdown ? "checked" : ""}></div>
+    </section>
+    <button class="primary big" id="go">Deal me in</button>
+  </main>`;
+  app.querySelectorAll("[data-seg]").forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    o[g.dataset.seg] = b.dataset.v;
+    g.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    app.querySelector("#seedrow").style.display = o.seedMode === "typed" ? "" : "none";
+  }));
+  app.querySelectorAll("[data-sw]").forEach((i) => i.addEventListener("change", () => { o[i.dataset.sw] = i.checked; }));
+  app.querySelector("#go").addEventListener("click", () => {
+    o.seed = app.querySelector("#seed").value.trim().toUpperCase();
+    o.startRound = Math.max(1, Math.min(30, Number(app.querySelector("#startRound").value) || 1));
+    o.money = Math.max(0, Math.min(999, Number(app.querySelector("#money").value) || 0));
+    save("backroom:setup", o);
+    const seed = o.seedMode === "daily" ? `D-${today()}` : o.seedMode === "typed" && o.seed ? o.seed : L.randomSeed();
+    run = L.newRun({ seed, mode: "free", length: o.length, endless: o.endless, startRound: o.startRound, money: o.money, sandbox: o.sandbox, breakdown: o.breakdown });
+    slot = "free";
+    persist();
+    startGame();
+  });
+}
+
+// ------------------------------------------------------------------ overlays
+function overlay(html, { onClose } = {}) {
+  closeOverlay();
+  const el = document.createElement("div");
+  el.className = "overlay";
+  el.innerHTML = `<div class="box">${html}</div>`;
+  el.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) { closeOverlay(); onClose && onClose(); } });
+  document.body.appendChild(el);
+  return el;
+}
+function closeOverlay() { document.querySelectorAll(".overlay").forEach((o) => o.remove()); }
+function sheet(html) {
+  document.querySelectorAll(".modal").forEach((m) => m.remove());
+  const m = document.createElement("div");
+  m.className = "modal";
+  m.innerHTML = `<div class="sheet detail">${html}</div>`;
+  m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-x]")) m.remove(); });
+  document.body.appendChild(m);
+  return m;
+}
+const closeSheet = () => document.querySelectorAll(".modal").forEach((m) => m.remove());
+
+// ------------------------------------------------------------------ game shell
+function startGame() {
+  document.body.classList.add("in-game");
+  sel = []; armed = null; busy = false;
+  route();
+}
+function route() {
+  if (!run) return showHub();
+  if (run.phase === "pick") { renderPlay(); return showPick(); }
+  if (run.phase === "play") return renderPlay();
+  if (run.phase === "shop") return renderShop();
+  if (run.phase === "won") { renderPlay(true); return showOver(); }
+  if (run.phase === "over") { renderPlay(true); return showOver(); }
+}
+const modeLabel = () => (slot === "daily" ? "Daily" : "Free Run");
+
+function hudHTML() {
+  const R = run.rnd;
+  const target = R ? R.target : L.targetFor(run, run.round);
+  const score = R ? R.score : 0;
+  const pct = Math.min(100, (100 * score) / target);
+  const tw = R && R.twist;
+  const hr = L.isHighRoller(run, run.round);
+  return `<div class="hud">
+    <div class="round">Round ${run.round}${run.endless || run.round > L.lastRound(run) ? "" : `<span class="muted" style="font-family:var(--ui);font-size:.75rem"> / ${L.lastRound(run)}</span>`}${hr ? `<span class="hr">HIGH ROLLER</span>` : ""}</div>
+    <div class="money num" id="money">$${run.money}</div>
+    <div class="bar ${score >= target ? "done" : ""}"><i id="bar" style="width:${pct}%"></i></div>
+    <div class="scoreline"><span>Score <b class="num" id="score">${fmt(score)}</b></span><span>Target <b class="num">${fmt(target)}</b></span></div>
+    ${tw ? `<div class="twist">◆ ${esc(L.TWISTS[tw.id].name)}: ${esc(L.TWISTS[tw.id].desc(tw))}</div>` : ""}
+  </div>`;
+}
+function rackHTML() {
+  const chars = [];
+  for (let i = 0; i < L.MAX_CHARS; i++) chars.push(run.chars[i] ? charTile(run, run.chars[i], i) : `<div class="slot"></div>`);
+  const items = [];
+  for (let i = 0; i < L.MAX_ITEMS; i++) items.push(run.items[i] ? itemTile(run.items[i], i).replace('class="it', `class="it${armed === i ? " armed" : ""}`) : `<div class="slot"></div>`);
+  return `<div class="rack"><div class="chars" id="chars">${chars.join("")}</div><div class="items">${items.join("")}</div></div>`;
+}
+
+// ------------------------------------------------------------------ play screen
+function renderPlay(frozen = false) {
+  const R = run.rnd;
+  app.innerHTML = `${header(modeLabel(), "#hub", "Lobby")}
+  <main class="br-game" id="game">
+    ${hudHTML()}
+    ${rackHTML()}
+    <section class="stage" id="stage">
+      <div class="drawpile"><div class="back"></div><span class="num" id="pile">${R ? R.pile.length : 0}/${run.deck.length}</span></div>
+      <div class="handname" id="handname"></div>
+      <div class="played" id="played"></div>
+      <div class="calc"><div class="box c num" id="cchips">0</div><div class="x">×</div><div class="box m num" id="cmult">0</div></div>
+      <div class="total num" id="total"></div>
+    </section>
+    <div class="preview" id="preview"></div>
+    <div class="handtools">
+      <div class="counts"><span class="p">Plays <b class="num" id="plays">${R ? R.plays - R.playsUsed : 0}</b></span><span class="d">Discards <b class="num" id="discards">${R ? R.discards : 0}</b></span></div>
+      <div style="display:flex;gap:.3rem">
+        ${run.sandbox ? `<button id="sbx">+ Add</button>` : ""}
+        ${run.breakdown ? `<button id="bd">Maths</button>` : ""}
+        <button id="sortr">Rank</button><button id="sorts">Suit</button>
+        <button class="speed" id="spd">${prefs.speed}x</button>
+      </div>
+    </div>
+    <div class="hand" id="hand"></div>
+    <div class="actions"><button class="disc" id="discard">Discard</button><button class="primary" id="play">Play hand</button></div>
+  </main>`;
+  layoutHand(new Set(frozen ? [] : R ? R.held : []));
+  bindPlay();
+  updateSel();
+}
+
+function layoutHand(dealIds = new Set()) {
+  const R = run.rnd, el = document.getElementById("hand");
+  if (!R || !el) return;
+  el.innerHTML = R.held.map((id) => cardHTML(run.cards[id], `${sel.includes(id) ? "sel" : ""} ${dealIds.has(id) ? "deal" : ""}`)).join("");
+  positionHand(dealIds);
+}
+function positionHand(dealIds = new Set()) {
+  const el = document.getElementById("hand"); if (!el) return;
+  const cards = [...el.querySelectorAll(".pc")];
+  const W = el.clientWidth, cw = cards[0] ? cards[0].offsetWidth : 58, n = cards.length;
+  const step = n > 1 ? Math.min(cw + 6, (W - cw - 8) / (n - 1)) : 0;
+  const start = (W - (cw + step * (n - 1))) / 2;
+  let k = 0;
+  cards.forEach((c, i) => {
+    const off = i - (n - 1) / 2;
+    c.style.left = `${start + step * i}px`;
+    c.style.rotate = `${off * 1.6}deg`;
+    const edge = ((n - 1) / 2) ** 2;
+    c.style.bottom = `${4 + (edge - off * off) * 0.9}px`;
+    c.style.zIndex = String(i + 1);
+    if (dealIds.has(c.dataset.id)) {
+      c.style.animationDelay = `${(k++ * 50) / prefs.speed}ms`;
+      setTimeout(() => sfx.card(), ((k - 1) * 50) / prefs.speed);
+      c.addEventListener("animationend", () => c.classList.remove("deal"), { once: true });
+    }
+  });
+}
+addEventListener("resize", () => positionHand());
+
+function bindPlay() {
+  const g = document.getElementById("game");
+  document.getElementById("hand").addEventListener("click", (e) => {
+    const c = e.target.closest(".pc"); if (!c || busy || run.phase !== "play") return;
+    const id = c.dataset.id;
+    if (sel.includes(id)) sel = sel.filter((x) => x !== id);
+    else { if (sel.length >= 5) { toast("5 cards max"); return; } sel.push(id); }
+    sfx.select();
+    updateSel();
+  });
+  document.getElementById("play").addEventListener("click", doPlay);
+  document.getElementById("discard").addEventListener("click", doDiscard);
+  document.getElementById("sortr").addEventListener("click", () => { L.sortHeld(run, "rank"); layoutHand(); persist(); });
+  document.getElementById("sorts").addEventListener("click", () => { L.sortHeld(run, "suit"); layoutHand(); persist(); });
+  document.getElementById("spd").addEventListener("click", (e) => {
+    const v = prefs.speed === 1 ? 2 : prefs.speed === 2 ? 4 : 1; setPref("speed", v); e.target.textContent = `${v}x`;
+  });
+  document.getElementById("bd")?.addEventListener("click", showBreakdown);
+  document.getElementById("sbx")?.addEventListener("click", showSandbox);
+  document.getElementById("stage").addEventListener("click", () => { if (busy) skipping = true; });
+  bindRack(g);
+}
+
+function updateSel() {
+  const R = run.rnd; if (!R) return;
+  document.querySelectorAll("#hand .pc").forEach((c) => c.classList.toggle("sel", sel.includes(c.dataset.id)));
+  const pv = document.getElementById("preview");
+  const playBtn = document.getElementById("play"), discBtn = document.getElementById("discard");
+  const canAct = run.phase === "play" && !busy;
+  if (playBtn) playBtn.disabled = !canAct || !sel.length || R.playsUsed >= R.plays;
+  if (discBtn) discBtn.disabled = !canAct || !sel.length || R.discards <= 0;
+  if (!pv) return;
+  if (armed !== null) {
+    const it = L.ITEMS[run.items[armed]];
+    pv.innerHTML = `<b>${esc(it.name)}</b>: select ${it.max === 1 ? "1 card" : `up to ${it.max} cards`}, then tap the Trick again`;
+    return;
+  }
+  if (!sel.length) { pv.innerHTML = run.phase === "play" ? `Select up to 5 cards` : ""; showCalc(); return; }
+  const s = L.scorePlay(run, sel, { preview: true });
+  const hv = L.handValues(run, s.type);
+  pv.innerHTML = `<b>${esc(s.name)}</b> <span class="muted">Lv ${hv.level}</span> · about <b class="num">${fmt(s.total)}</b>${s.total + R.score >= R.target ? ` <span style="color:#8ff0a6">· clears it</span>` : ""}`;
+  showCalc(s.type, hv.chips, hv.mult, hv.level);
+}
+function showCalc(type, chips, mult, level) {
+  const hn = document.getElementById("handname"), c = document.getElementById("cchips"), m = document.getElementById("cmult");
+  if (!hn) return;
+  hn.innerHTML = type ? `${esc(L.HANDS[type].name)}<small>Lv ${level}</small>` : "";
+  c.parentElement.classList.toggle("idle", !type);
+  c.textContent = type ? fmt(chips) : "0";
+  m.textContent = type ? fmtM(mult) : "0";
+}
+
+// ---- Characters & items: tap for details, drag to reorder
+function bindRack(root) {
+  const chars = root.querySelector("#chars");
+  let drag = null;
+  chars.addEventListener("pointerdown", (e) => {
+    const t = e.target.closest(".ch"); if (!t || busy) return;
+    drag = { el: t, i: Number(t.dataset.ch), x0: e.clientX, moved: false, id: e.pointerId };
+  });
+  chars.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0;
+    if (!drag.moved && Math.abs(dx) < 8) return;
+    if (!drag.moved) { drag.moved = true; drag.el.classList.add("dragging"); drag.el.setPointerCapture(e.pointerId); }
+    drag.el.style.transform = `translateX(${dx}px) scale(1.06)`;
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (!d.moved) { showCharDetail(d.i); return; }
+    const w = d.el.offsetWidth + 5;
+    const to = Math.max(0, Math.min(run.chars.length - 1, d.i + Math.round((e.clientX - d.x0) / w)));
+    L.moveChar(run, d.i, to); persist();
+    refreshRack();
+    if (to !== d.i) sfx.tap();
+  };
+  chars.addEventListener("pointerup", end);
+  chars.addEventListener("pointercancel", end);
+  root.querySelector(".items").addEventListener("click", (e) => {
+    const t = e.target.closest(".it"); if (!t || busy) return;
+    itemTap(Number(t.dataset.it));
+  });
+}
+function refreshRack() {
+  const old = document.querySelector(".rack"); if (!old) return;
+  const tmp = document.createElement("div"); tmp.innerHTML = rackHTML();
+  old.replaceWith(tmp.firstElementChild);
+  bindRack(document.getElementById("game"));
+}
+function refreshMoney() { const m = document.getElementById("money"); if (m) m.textContent = `$${run.money}`; }
+
+function showCharDetail(i) {
+  const ch = run.chars[i]; if (!ch) return;
+  const m = sheet(`${bigChar(ch.id, "", run, ch)}
+    <p class="muted small" style="margin:.2rem 0">Characters score left to right. Drag tiles to reorder, or move this one here.</p>
+    <div class="btns"><button id="ml" ${i === 0 ? "disabled" : ""}>‹ Move left</button><button id="mr" ${i === run.chars.length - 1 ? "disabled" : ""}>Move right ›</button></div>
+    <div class="btns"><button class="danger" id="sell">Sell for $${sellPrice(ch)}</button><button data-x>Close</button></div>`);
+  m.querySelector("#ml").addEventListener("click", () => { L.moveChar(run, i, i - 1); persist(); closeSheet(); refreshRack(); });
+  m.querySelector("#mr").addEventListener("click", () => { L.moveChar(run, i, i + 1); persist(); closeSheet(); refreshRack(); });
+  m.querySelector("#sell").addEventListener("click", () => {
+    L.sell(run, i); persist(); closeSheet(); sfx.money(); refreshRack(); refreshMoney();
+    if (run.phase === "shop") renderShop();
+  });
+}
+function itemTap(i) {
+  const key = run.items[i]; if (!key) return;
+  const it = L.ITEMS[key];
+  if (armed === i) { // second tap on an armed Trick: use it
+    const r = L.useItem(run, i, sel);
+    if (r.error) { toast(esc(r.error)); return; }
+    armed = null; sfx.big(); persist();
+    toast(`${esc(it.name)}!`, "gold");
+    sel = []; refreshRack(); layoutHand(); updateSel(); refreshPile();
+    return;
+  }
+  const m = sheet(`${bigItem(key)}
+    <div class="btns"><button class="primary" id="use">${it.kind === "tip" ? "Use now" : run.phase === "play" ? "Use on cards" : "Use in a round"}</button><button data-x>Close</button></div>`);
+  const use = m.querySelector("#use");
+  if (it.kind === "trick" && run.phase !== "play") use.disabled = true;
+  use.addEventListener("click", () => {
+    closeSheet();
+    if (it.kind === "tip") {
+      const r = L.useItem(run, i);
+      if (r.error) return toast(esc(r.error));
+      sfx.big(); persist();
+      toast(`${esc(L.HANDS[r.leveled].name)} → Lv ${r.level}`, "blue");
+      refreshRack(); updateSel();
+      if (run.phase === "shop") renderShop();
+      return;
+    }
+    if (sel.length >= (it.min || 1) && sel.length <= it.max) {
+      const r = L.useItem(run, i, sel);
+      if (r.error) return toast(esc(r.error));
+      sfx.big(); persist(); toast(`${esc(it.name)}!`, "gold");
+      sel = []; refreshRack(); layoutHand(); updateSel(); refreshPile();
+    } else { armed = i; refreshRack(); updateSel(); }
+  });
+}
+function refreshPile() { const p = document.getElementById("pile"); if (p && run.rnd) p.textContent = `${run.rnd.pile.length}/${run.deck.length}`; }
+
+// ---- scoring show
+function pop(anchor, text, cls) {
+  if (!anchor) return;
+  const r = anchor.getBoundingClientRect();
+  const p = document.createElement("div");
+  p.className = `pop ${cls}`;
+  p.textContent = text;
+  p.style.left = `${r.left + r.width / 2}px`;
+  p.style.top = `${r.top}px`;
+  document.body.appendChild(p);
+  setTimeout(() => p.remove(), 900 / prefs.speed);
+}
+function bump(el) { if (!el) return; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+function flipFrom(el, rect) {
+  const r = el.getBoundingClientRect();
+  const dx = rect.left - r.left, dy = rect.top - r.top;
+  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 260 / prefs.speed, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
+async function countUp(el, to, ms = 500) {
+  if (skipping || to < 20) { el.textContent = fmt(to); return; }
+  const t0 = performance.now(), dur = ms / prefs.speed;
+  await new Promise((res) => {
+    const f = (now) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(to * e);
+      if (k < 1) requestAnimationFrame(f); else res();
+    };
+    requestAnimationFrame(f);
+  });
+}
+
+async function doPlay() {
+  if (busy || !sel.length || run.phase !== "play") return;
+  busy = true; skipping = false; armed = null;
+  const ids = sel.slice(); sel = [];
+  const R = run.rnd;
+  const rects = Object.fromEntries(ids.map((id) => [id, document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect()]));
+  const cardsBefore = Object.fromEntries(ids.map((id) => [id, { ...run.cards[id] }]));
+  const heldBefore = new Set(R.held);
+  const prevScore = R.score;
+  const res = L.play(run, ids);
+  if (res.error) { busy = false; toast(esc(res.error)); return; }
+  lastPlay = res;
+  persist();
+  updateSel();
+
+  // cards fly to the stage
+  document.querySelectorAll("#hand .pc").forEach((c) => { if (ids.includes(c.dataset.id)) c.remove(); });
+  positionHand();
+  const played = document.getElementById("played");
+  played.innerHTML = ids.map((id) => cardHTML(cardsBefore[id], res.scoring.includes(id) ? "" : "dim")).join("");
+  played.querySelectorAll(".pc").forEach((c) => { const r = rects[c.dataset.id]; if (r) flipFrom(c, r); });
+  sfx.card();
+  await beat(300);
+
+  // hand name + base values
+  const base = res.steps[0];
+  showCalc(base.type, base.chips, base.mult, base.level);
+  bump(document.getElementById("handname"));
+  await beat(320);
+
+  // step through the maths
+  let ci = 0, mi = 0;
+  const cc = document.getElementById("cchips"), cm = document.getElementById("cmult");
+  const cardEl = (id) => played.querySelector(`[data-id="${CSS.escape(id)}"]`) || document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`);
+  const charEl = (i) => document.querySelector(`#chars [data-ch="${i}"]`);
+  for (const st of res.steps.slice(1)) {
+    const src = st.src || {};
+    const anchor = src.char !== undefined ? charEl(src.char) : src.card ? cardEl(src.card) : src.held ? cardEl(src.held) : null;
+    if (src.char !== undefined) { const e = charEl(src.char); if (e) { e.classList.remove("fire"); void e.offsetWidth; e.classList.add("fire"); } }
+    if (src.card && st.t === "chips") { const e = cardEl(src.card); e && e.classList.add("scoring"); }
+    if (st.t === "chips") { pop(anchor, `+${fmt(st.n)}`, "chips"); cc.textContent = fmt(st.chips); bump(cc); if (!skipping) sfx.chip(ci++); await beat(170); }
+    else if (st.t === "mult") { pop(anchor, `+${fmtM(st.n)} mult`, "mult"); cm.textContent = fmtM(st.mult); bump(cm); if (!skipping) sfx.mult(mi++); await beat(210); }
+    else if (st.t === "xmult") {
+      pop(anchor, `x${fmtM(st.n)}`, "xmult"); cm.textContent = fmtM(st.mult); bump(cm);
+      if (!skipping) { sfx.xmult(); const g = document.getElementById("game"); g.classList.remove("shake-screen"); void g.offsetWidth; g.classList.add("shake-screen"); }
+      await beat(320);
+    }
+    else if (st.t === "retrigger") { pop(anchor, "Again!", "info"); await beat(200); }
+    else if (st.t === "debuff") { const e = cardEl(src.card); e && e.classList.add("debuff"); pop(anchor, "Cold", "info"); await beat(220); }
+    else if (st.t === "zero") { pop(document.getElementById("total"), st.why, "info"); await beat(400); }
+  }
+
+  // the total
+  const tot = document.getElementById("total");
+  const flame = res.total >= R.target - prevScore && res.total > 0 && !(prevScore >= R.target);
+  tot.classList.toggle("flame", res.total >= R.target);
+  if (!skipping) sfx.total();
+  await countUp(tot, res.total, 520);
+  const sc = document.getElementById("score");
+  if (sc) countUp(sc, R.score, 420);
+  const bar = document.getElementById("bar");
+  if (bar) { bar.style.width = `${Math.min(100, (100 * R.score) / R.target)}%`; bar.parentElement.classList.toggle("done", R.score >= R.target); }
+  if (res.total >= 1e5 || flame) { if (!skipping) sfx.big(); }
+
+  for (const id of res.broken) {
+    const e = played.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (e) { sfx.shatter(); e.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(1.3) rotate(8deg)", filter: "blur(2px)" }], { duration: 380, fill: "forwards" }); pop(e, "Shattered", "info"); }
+  }
+  await beat(res.broken.length ? 700 : 520);
+
+  // clear the stage
+  played.querySelectorAll(".pc").forEach((c, i) => c.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${260 + i * 20}px, -40px) rotate(18deg)`, opacity: 0 }],
+    { duration: 300 / prefs.speed, easing: "ease-in", fill: "forwards" }));
+  await beat(260);
+  played.innerHTML = "";
+  tot.textContent = ""; tot.classList.remove("flame");
+  skipping = false;
+  busy = false;
+
+  if (res.cleared) { await beat(150); return showRoundWin(); }
+  if (run.phase === "over") { await beat(150); return showOver(); }
+  const dealt = new Set(run.rnd.held.filter((id) => !heldBefore.has(id)));
+  document.getElementById("plays").textContent = R.plays - R.playsUsed;
+  refreshRack();
+  layoutHand(dealt);
+  refreshPile();
+  updateSel();
+}
+
+async function doDiscard() {
+  if (busy || !sel.length || run.phase !== "play") return;
+  busy = true;
+  const ids = sel.slice(); sel = []; armed = null;
+  const heldBefore = new Set(run.rnd.held);
+  const els = ids.map((id) => document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`)).filter(Boolean);
+  const res = L.discard(run, ids);
+  if (res.error) { busy = false; toast(esc(res.error)); updateSel(); return; }
+  persist();
+  sfx.card();
+  els.forEach((e, i) => e.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${200 + i * 15}px, -60px) rotate(30deg)`, opacity: 0 }],
+    { duration: 280 / prefs.speed, delay: (i * 30) / prefs.speed, easing: "ease-in", fill: "forwards" }));
+  if (res.money) { pop(document.getElementById("money"), `+$${res.money}`, "money"); sfx.money(); refreshMoney(); }
+  await wait(320);
+  document.getElementById("discards").textContent = run.rnd.discards;
+  layoutHand(new Set(run.rnd.held.filter((id) => !heldBefore.has(id))));
+  refreshPile();
+  busy = false;
+  updateSel();
+}
+
+function showBreakdown() {
+  if (!lastPlay) return toast("Play a hand first");
+  const rows = lastPlay.steps.map((s) => {
+    const who = s.src ? (s.src.char !== undefined ? L.CHARACTERS[(run.chars[s.src.char] || {}).id]?.name || "Character"
+      : s.src.card ? (run.cards[s.src.card] ? `${L.rankLabel(run.cards[s.src.card].r)}${L.SUIT_SYM[run.cards[s.src.card].s]}` : "card")
+      : s.src.held ? "held card" : "") : "";
+    const what = s.t === "base" ? `${L.HANDS[s.type].name} Lv ${s.level}` : s.t === "chips" ? `+${s.n} chips` : s.t === "mult" ? `+${fmtM(s.n)} mult`
+      : s.t === "xmult" ? `x${fmtM(s.n)} mult` : s.t === "retrigger" ? "retrigger" : s.t === "debuff" ? "scores nothing" : s.t === "zero" ? `${s.why}: 0` : s.t;
+    return `<tr><td>${esc(who)}</td><td>${esc(what)}</td><td class="num" style="text-align:right">${fmt(s.chips)} × ${fmtM(s.mult)}</td></tr>`;
+  }).join("");
+  sheet(`<h3 style="color:var(--brass-2)">Last hand: ${fmt(lastPlay.total)}</h3>
+    <table style="width:100%;font-size:.8rem;border-collapse:collapse">${rows}</table>
+    <button class="primary big" data-x>Close</button>`);
+}
+
+function showSandbox() {
+  const chars = Object.keys(L.CHARACTERS).filter((id) => !run.chars.some((c) => c.id === id));
+  const items = Object.keys(L.ITEMS);
+  const m = sheet(`<h3 style="color:var(--brass-2)">Sandbox</h3>
+    <div class="kicker">Characters (${run.chars.length}/${L.MAX_CHARS})</div>
+    <div class="sandbox-list">${chars.map((id) => `<button data-c="${id}"><b>${esc(L.CHARACTERS[id].name)}</b><br><small class="muted">${esc(L.CHARACTERS[id].desc)}</small></button>`).join("")}</div>
+    <div class="kicker" style="margin-top:.6rem">Tips &amp; Tricks (${run.items.length}/${L.MAX_ITEMS})</div>
+    <div class="sandbox-list">${items.map((k) => `<button data-i="${k}"><b>${esc(L.ITEMS[k].name)}</b></button>`).join("")}</div>
+    <div class="btns"><button id="cash">+$20</button><button data-x>Done</button></div>`);
+  m.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-c]"), i = e.target.closest("[data-i]");
+    if (c) { const r = L.sandboxAddChar(run, c.dataset.c); if (r.error) return toast(esc(r.error)); c.remove(); toast("Added", "gold"); }
+    if (i) { const r = L.sandboxAddItem(run, i.dataset.i); if (r.error) return toast(esc(r.error)); toast("Added", "gold"); }
+    if (e.target.id === "cash") { run.money += 20; toast("+$20", "gold"); }
+    persist(); refreshRack(); refreshMoney(); updateSel();
+    if (run.phase === "shop" && (c || i || e.target.id === "cash")) { /* shop re-render on close */ m.dataset.dirty = "1"; }
+  });
+  m.addEventListener("click", (e) => { if ((e.target === m || e.target.closest("[data-x]")) && m.dataset.dirty && run.phase === "shop") renderShop(); });
+}
+
+// ------------------------------------------------------------------ opening pick
+function showPick() {
+  const ov = overlay(`<div class="kicker" style="text-align:center">${modeLabel()} · seed ${esc(run.seed)}</div>
+    <h2>Pick your first regular</h2>
+    <p class="sub">One free Character to start your build.</p>
+    <div class="pickrow">${run.pick.map((id, i) => `<button class="bigch r-${L.CHARACTERS[id].rarity} flip" data-p="${i}" style="animation-delay:${i * 90}ms">
+      <div class="rr">${esc(L.CHARACTERS[id].arch)}</div><div class="nm">${esc(L.CHARACTERS[id].name)}</div><div class="ds">${esc(L.CHARACTERS[id].desc)}</div></button>`).join("")}</div>
+    <button class="ghost big" data-p="-1">Skip, I like it hard</button>`);
+  ov.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-p]"); if (!b) return;
+    L.choosePick(run, Number(b.dataset.p));
+    persist(); sfx.score(); closeOverlay();
+    renderPlay();
+  });
+}
+
+// ------------------------------------------------------------------ round result
+function showRoundWin() {
+  const R = run.rnd, P = run.lastPayout, tip = run.lastTip;
+  if (run.phase === "won") return showOver();
+  confetti(90); sfx.win();
+  const ov = overlay(`<div class="kicker" style="text-align:center">Round ${run.round} cleared</div>
+    <h2>${R.score >= R.target * 3 ? "Crushed it" : R.score >= R.target * 1.6 ? "Comfortably done" : "Made it"}</h2>
+    <div class="big-score num">${fmt(R.score)}</div>
+    <div class="sub">Target ${fmt(R.target)} · ${R.playsUsed} play${R.playsUsed > 1 ? "s" : ""}</div>
+    ${tip ? `<div class="levelup">The house tips you: <b>${esc(L.HANDS[tip.hand].name)}</b> is now <b>Lv ${tip.level}</b></div>` : ""}
+    <ul class="paylines">${P.lines.map((l, i) => `<li style="animation-delay:${(150 + i * 160) / prefs.speed}ms"><span>${esc(l.label)}</span><b class="num">${l.amt < 0 ? "−" : "+"}$${Math.abs(l.amt)}</b></li>`).join("")}
+      <li class="tot" style="animation-delay:${(150 + P.lines.length * 160) / prefs.speed}ms"><span>You now have</span><b class="num">$${run.money}</b></li></ul>
+    <button class="primary big" id="toshop">To the shop</button>`);
+  P.lines.forEach((_, i) => setTimeout(() => sfx.money(), (150 + i * 160) / prefs.speed));
+  ov.querySelector("#toshop").addEventListener("click", () => { closeOverlay(); renderShop(); });
+}
+
+// ------------------------------------------------------------------ shop
+function renderShop() {
+  const S = run.shop;
+  const nextT = L.targetFor(run, run.round + 1);
+  const nextHR = L.isHighRoller(run, run.round + 1);
+  const afford = (p) => run.sandbox || run.money >= p;
+  app.innerHTML = `${header(modeLabel(), "#hub", "Lobby")}
+  <main class="br-game" id="game">
+    <div class="hud" style="grid-template-columns:1fr auto">
+      <div class="round">The Shop</div><div class="money num" id="money">$${run.money}</div>
+      <div class="scoreline"><span>Next: round ${run.round + 1}${nextHR ? ` · <b style="color:var(--xmult)">High Roller</b>` : ""}</span><span>Target <b class="num">${fmt(nextT)}</b></span></div>
+    </div>
+    ${rackHTML()}
+    <div class="shop">
+      <h3>For sale <small>tap to see, tap Buy to take it</small></h3>
+      <div class="offers">${S.offers.map((o, i) => `<div class="offer ${o.sold ? "sold" : ""} ${afford(o.price) ? "" : "cant"}" data-o="${i}">
+        ${o.kind === "char" ? bigChar(o.id, "flip") : bigItem(o.id, "flip")}<span class="price">${run.sandbox ? "free" : `$${o.price}`}</span></div>`).join("")}</div>
+      <h3>Card pack <small>${S.pack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.pack.price}`} · tap one card to add it to your deck`}</small></h3>
+      <div class="pack ${S.pack.taken ? "taken" : ""}" id="pack">${S.pack.cards.map((c, i) => `<div data-k="${i}">${cardHTML({ ...c, id: `pk${i}` })}</div>`).join("")}</div>
+    </div>
+    <div class="shopbar">
+      <button id="reroll" ${afford(S.rerollCost) ? "" : "disabled"}>Reroll ${run.sandbox ? "" : `$${S.rerollCost}`}</button>
+      <button class="primary" id="next">Next round ›</button>
+    </div>
+    ${run.sandbox ? `<button id="sbx" style="margin-top:.2rem">+ Add from sandbox</button>` : ""}
+  </main>`;
+  const g = document.getElementById("game");
+  bindRack(g);
+  g.querySelectorAll(".offer").forEach((el) => el.addEventListener("click", () => offerDetail(Number(el.dataset.o))));
+  g.querySelector("#pack").addEventListener("click", (e) => {
+    const k = e.target.closest("[data-k]"); if (!k) return;
+    const c = S.pack.cards[Number(k.dataset.k)];
+    const m = sheet(`<div style="display:flex;justify-content:center;margin:.4rem 0 .8rem">${cardHTML({ ...c, id: "x" }).replace('class="pc', 'style="--cw:96px;--ch:134px" class="pc')}</div>
+      <p class="center">${c.upg ? upgradeLine(c) : "A plain card for your deck."}</p>
+      <div class="btns"><button class="primary" id="take" ${afford(S.pack.price) ? "" : "disabled"}>Add to deck · ${run.sandbox ? "free" : `$${S.pack.price}`}</button><button data-x>Close</button></div>`);
+    m.querySelector("#take").addEventListener("click", () => {
+      const r = L.buyPack(run, Number(k.dataset.k));
+      if (r.error) return toast(esc(r.error));
+      closeSheet(); sfx.money(); persist(); toast("Added to deck", "gold"); renderShop();
+    });
+  });
+  g.querySelector("#reroll").addEventListener("click", () => {
+    const r = L.reroll(run); if (r.error) return toast(esc(r.error));
+    sfx.card(); persist(); renderShop();
+  });
+  g.querySelector("#next").addEventListener("click", () => {
+    if (run.items.some((k) => L.ITEMS[k].kind === "tip")) toast("You still have a Tip to use", "blue");
+    L.nextRound(run); persist(); sel = []; sfx.turn();
+    renderPlay();
+  });
+  g.querySelector("#sbx")?.addEventListener("click", showSandbox);
+}
+function offerDetail(i) {
+  const o = run.shop.offers[i]; if (!o || o.sold) return;
+  const can = run.sandbox || run.money >= o.price;
+  const full = o.kind === "char" ? run.chars.length >= L.MAX_CHARS : run.items.length >= L.MAX_ITEMS;
+  const m = sheet(`${o.kind === "char" ? bigChar(o.id) : bigItem(o.id)}
+    ${full ? `<p class="muted small">Your ${o.kind === "char" ? "Character" : "item"} slots are full. ${o.kind === "char" ? "Sell one first (tap it in your rack)." : "Use one first."}</p>` : ""}
+    <div class="btns"><button class="primary" id="buy" ${can && !full ? "" : "disabled"}>Buy · ${run.sandbox ? "free" : `$${o.price}`}</button><button data-x>Close</button></div>`);
+  m.querySelector("#buy").addEventListener("click", () => {
+    const r = L.buy(run, i); if (r.error) return toast(esc(r.error));
+    closeSheet(); sfx.money(); buzz(10); persist(); renderShop();
+  });
+}
+
+// ------------------------------------------------------------------ run over
+function showOver() {
+  const won = run.over && run.over.won;
+  if (!run._counted) { run._counted = true; bumpStats(run); persist(); }
+  const st = run.stats;
+  const reached = won ? run.round : run.round - 1;
+  const best = st.best;
+  const hands = Object.entries(st.hands).sort((a, b) => b[1] - a[1]);
+  const maxS = Math.max(1, ...st.rounds.map((r) => r.score));
+  const daily = slot === "daily";
+  if (daily) {
+    const d = load(K.daily, {});
+    d.result = { round: reached, best: best ? best.score : 0, hand: best ? best.type : null };
+    save(K.daily, d);
+  }
+  if (won) { confetti(200); sfx.win(); } else sfx.lose();
+  const ov = overlay(`<div class="kicker" style="text-align:center">${modeLabel()} · seed ${esc(run.seed)}</div>
+    <h2>${won ? "You beat the Back Room" : `Busted on round ${run.round}`}</h2>
+    ${!won && run.over ? `<div class="sub">${fmt(run.over.score)} of ${fmt(run.over.target)} needed</div>` : `<div class="sub">All ${run.round} rounds cleared</div>`}
+    <div class="sumgrid">
+      <div><span>Rounds cleared</span><b class="num">${reached}</b></div>
+      <div><span>Best hand</span><b class="num">${best ? fmt(best.score) : "–"}</b><br><small class="muted">${best ? esc(L.HANDS[best.type].name) : ""}</small></div>
+      <div><span>Most played</span><b>${hands[0] ? esc(L.HANDS[hands[0][0]].name) : "–"}</b></div>
+      <div><span>Deck</span><b class="num">${run.deck.length} cards</b></div>
+    </div>
+    ${best && best.cards ? `<div class="minicards">${best.cards.map((id) => run.cards[id] ? cardHTML(run.cards[id]) : "").join("")}</div>` : ""}
+    <div class="kicker">Score by round</div>
+    <div class="bars">${st.rounds.map((r) => `<i class="${r.failed ? "f" : ""}" style="height:${Math.max(4, (100 * r.score) / maxS)}%" title="${fmt(r.score)}"></i>`).join("")}</div>
+    <div class="barlabels">${st.rounds.map((r) => `<span>${r.round}</span>`).join("")}</div>
+    ${run.chars.length ? `<div class="kicker" style="margin-top:.5rem">Your build</div><div class="chips-list">${run.chars.map((c) => `<span>${esc(L.CHARACTERS[c.id].name)}</span>`).join("")}</div>` : ""}
+    ${daily ? `<div id="dailyname" style="margin-top:.6rem"></div><div id="board3"></div>` : ""}
+    <div style="display:grid;gap:.5rem;margin-top:.8rem">
+      ${won && !daily ? `<button class="primary big" id="endless" style="margin:0">Keep going (Endless)</button>` : ""}
+      ${!won && run.mode === "free" ? `<button class="primary big" id="retry" style="margin:0">Retry round ${run.round}</button>` : ""}
+      ${daily ? "" : `<button class="big" id="again" style="margin:0">New Free Run</button>`}
+      <button class="big ghost" id="lobby" style="margin:0">Back to the lobby</button>
+    </div>`);
+  ov.querySelector("#retry")?.addEventListener("click", () => {
+    run._counted = false; L.retryRound(run); persist(); closeOverlay(); sel = []; renderPlay();
+  });
+  ov.querySelector("#endless")?.addEventListener("click", () => { L.continueEndless(run); persist(); closeOverlay(); renderShop(); });
+  ov.querySelector("#again")?.addEventListener("click", () => { closeOverlay(); showSetup(); });
+  ov.querySelector("#lobby").addEventListener("click", () => { closeOverlay(); showHub(); });
+  if (daily) dailyNameBox(ov);
+}
+function dailyNameBox(ov) {
+  const d = load(K.daily, {});
+  const box = ov.querySelector("#dailyname"), board = ov.querySelector("#board3");
+  const post = async () => { await submitDaily(d.date, d.result); renderBoard(d.date, board); };
+  const name = localStorage.getItem(K.name);
+  if (name) { post(); return; }
+  box.innerHTML = `<label>Your name for the leaderboard<input id="nm" maxlength="20" placeholder="e.g. Scott"></label><button class="primary" id="savenm">Post my score</button>`;
+  box.querySelector("#savenm").addEventListener("click", () => {
+    const v = box.querySelector("#nm").value.trim(); if (!v) return;
+    localStorage.setItem(K.name, v); box.innerHTML = ""; post();
+  });
+}
+
+// ------------------------------------------------------------------ go
+showHub();
