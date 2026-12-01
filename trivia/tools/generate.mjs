@@ -92,37 +92,51 @@ const TEAM = (s) => s.replace(/ (men's )?national (association )?football team$/
 const SOURCES = [
   // ----- Geography
   { id: "country-capital", cat: "geo",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${COUNTRY} ?s wdt:P36 ?v. ${SL} ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?vimg ?sl ?art WHERE { ${COUNTRY} ?s wdt:P36 ?v. OPTIONAL { ?s wdt:P41 ?flag } OPTIONAL { ?v wdt:P18 ?vimg } ${SL} ${ART}`,
+    skip: (r) => ["Q801", "Q219060"].includes(qid(r.s)), // Israel / Palestine: capital is disputed
     makers: [
-      { id: "geo-capital", kind: "pick", q: (s) => `What is the capital of ${s}?` },
-      { id: "geo-capital-rev", kind: "reverse", q: (v) => `${v} is the capital of which country?` },
+      { id: "geo-capital", kind: "pick", img: "flag", q: (s) => `What is the capital of ${s}?` },
+      { id: "geo-capital-rev", kind: "reverse", img: "v", q: (v) => `${v} (pictured) is the capital of which country?` },
     ] },
   { id: "country-flag", cat: "geo",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${COUNTRY} ?s wdt:P41 ?img. ${SL} ${ART}`,
     makers: [{ id: "geo-flag", kind: "image", q: () => "Which country's flag is this?" }] },
   { id: "country-continent", cat: "geo",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${COUNTRY} ?s wdt:P30 ?v. ?v wdt:P31 wd:Q5107. ${SL} ${ART}`,
-    makers: [{ id: "geo-continent", kind: "pick", q: (s) => `Which continent is ${s} in?` }] },
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P30 ?v. ?v wdt:P31 wd:Q5107. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    makers: [{ id: "geo-continent", kind: "pick", img: "flag", q: (s) => `Which continent is ${s} in?` }] },
   { id: "country-currency", cat: "geo",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${COUNTRY} ?s wdt:P38 ?v. ${SL} ${ART}`,
-    makers: [{ id: "geo-currency", kind: "pick", q: (s) => `What is the official currency of ${s}?`, dPlus: 1 }] },
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P38 ?v. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    makers: [{ id: "geo-currency", kind: "pick", img: "flag", q: (s) => `What is the official currency of ${s}?`, dPlus: 1 }] },
   { id: "city-country", cat: "geo",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P17 ?v.
-      ?v wdt:P31 wd:Q3624078. ${SL} FILTER(?sl >= 60) ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P17 ?v.
+      ?v wdt:P31 wd:Q3624078. ${SL} FILTER(?sl >= 60) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => ["Q8646", "Q14773", "Q334"].includes(qid(r.s)),
-    makers: [{ id: "geo-city", kind: "pick", q: (s) => `${s} is a city in which country?` }] },
+    makers: [{ id: "geo-city", kind: "pick", img: "s", q: (s) => `${s} (pictured) is a city in which country?` }] },
   { id: "country-pop", cat: "geo",
-    query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ${COUNTRY} ?s wdt:P1082 ?num. ${SL} ${ART}`,
-    makers: [{ id: "geo-pop", kind: "compare", q: () => "Which country has more people?", ratio: 1.5,
+    query: `SELECT ?s ?sLabel ?num ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P1082 ?num. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    makers: [{ id: "geo-pop", kind: "compare", choiceImg: "flag", q: () => "Which country has more people?", ratio: 1.5,
       note: (x) => `${x.label}: about ${fmtPop(x.num)}` }] },
   { id: "mountain-height", cat: "geo",
-    query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q8502; p:P2044/psn:P2044/wikibase:quantityAmount ?num. ${SL} ${ART}`,
-    makers: [{ id: "geo-mountain", kind: "compare", q: () => "Which mountain is taller?", ratio: 1.1, cap: 40,
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q8502; p:P2044/psn:P2044/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
+    makers: [{ id: "geo-mountain", kind: "compare", choiceImg: "s", q: () => "Which mountain is taller?", ratio: 1.1, cap: 40,
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "river-length", cat: "geo",
-    query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q4022; p:P2043/psn:P2043/wikibase:quantityAmount ?num. ${SL} ${ART}`,
-    makers: [{ id: "geo-river", kind: "compare", q: () => "Which river is longer?", ratio: 1.25,
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q4022; p:P2043/psn:P2043/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
+    makers: [{ id: "geo-river", kind: "compare", choiceImg: "s", q: () => "Which river is longer?", ratio: 1.25,
       note: (x) => `${x.label}: ${fmtNum(x.num / 1000)} km` }] },
+
+  { id: "landmark", cat: "geo", modernCountry: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL}
+      VALUES ?k { wd:Q12518 wd:Q16970 wd:Q23413 wd:Q839954 wd:Q4989906 wd:Q2977 wd:Q44539 wd:Q12280 wd:Q16560 wd:Q11303 wd:Q570116
+        wd:Q1081138 wd:Q57821 wd:Q32815 wd:Q12570 wd:Q179700 wd:Q483453 wd:Q24398318 wd:Q33506 wd:Q1440300 wd:Q53060 wd:Q15243209 }
+      ?s wdt:P31 ?k; wdt:P18 ?img; wdt:P17 ?v. ${SL} ${ART}`,
+    makers: [
+      { id: "geo-landmark", kind: "image", q: () => "Which famous place is this?" },
+      { id: "geo-landmark-country", kind: "pick", img: "s", single: true, avoid: ["Q801", "Q219060"], q: (s) => `This is ${s}. Which country is it in?` }, // avoid: disputed sovereignty
+    ] },
+  { id: "country-map", cat: "geo",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${COUNTRY} ?s wdt:P242 ?img. ${SL} ${ART}`,
+    makers: [{ id: "geo-map", kind: "image", dPlus: 1, q: () => "Which country is highlighted on this map?" }] },
 
   // ----- History
   { id: "people-born", cat: "hist",
@@ -144,16 +158,16 @@ const SOURCES = [
 
   // ----- Science & Nature
   { id: "element", cat: "sci",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?num ?sl ?art WHERE { ?s wdt:P31 wd:Q11344; wdt:P246 ?v; wdt:P1086 ?num. FILTER(?num <= 92) ${SL} ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11344; wdt:P246 ?v; wdt:P1086 ?num. FILTER(?num <= 92) OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
     diff: (r) => (+r.num <= 20 ? 1 : +r.num <= 56 ? 2 : 3),
     makers: [
-      { id: "sci-symbol", kind: "pick", overlapOk: true, q: (s) => `What is the chemical symbol for ${s}?` },
+      { id: "sci-symbol", kind: "pick", overlapOk: true, img: "s", q: (s) => `What is the chemical symbol for ${s}?` },
       { id: "sci-symbol-rev", kind: "reverse", overlapOk: true, q: (v) => `Which element has the chemical symbol ${v}?` },
     ] },
   { id: "moon-planet", cat: "sci",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q111 wd:Q319 wd:Q193 wd:Q324 wd:Q332 } ?s wdt:P397 ?v. ${SL} FILTER(?sl >= 60) ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?v { wd:Q111 wd:Q319 wd:Q193 wd:Q324 wd:Q332 } ?s wdt:P397 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => /^S\/\d|\d{4}/.test(r.sLabel),
-    makers: [{ id: "sci-moon", kind: "pick", q: (s) => `${s} is a moon of which planet?`, choices: 4 }] },
+    makers: [{ id: "sci-moon", kind: "pick", img: "s", q: (s) => `${s} is a moon of which planet?`, choices: 4 }] },
   { id: "animal", cat: "sci",
     query: `SELECT ?s ?sLabel ?v ?img ?tn ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P105 wd:Q7432; wdt:P225 ?tn; wdt:P171+ ?v.
       VALUES ?v { wd:Q7377 wd:Q5113 wd:Q10811 wd:Q10908 wd:Q1390 wd:Q127282 wd:Q25371 } OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
@@ -163,7 +177,7 @@ const SOURCES = [
     reduce: (vals) => { for (const k of ["insect", "bird", "mammal", "amphibian", "fish", "reptile"]) if (vals.has(k)) return [k]; return [...vals.keys()]; },
     makers: [
       { id: "sci-animal", kind: "image", q: () => "What animal is this?" },
-      { id: "sci-class", kind: "pick", q: (s) => `What kind of animal is the ${s.toLowerCase()}?` },
+      { id: "sci-class", kind: "pick", img: "s", q: (s) => `What kind of animal is the ${s.toLowerCase()}?` },
     ] },
 
   // ----- Art & Books
@@ -232,6 +246,11 @@ const SOURCES = [
     makers: [{ id: "music-composer-born", kind: "compare", q: () => "Which composer was born first?", lower: true, minDiff: 8, maxDiff: 120,
       note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
 
+  { id: "instrument", cat: "music",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P279+ wd:Q34379; wdt:P18 ?img. ${SL} ${ART}`,
+    skip: (r) => /speaker|instrument|electronic|amplifier/i.test(r.sLabel),
+    makers: [{ id: "music-instrument", kind: "image", q: () => "What musical instrument is this?" }] },
+
   // ----- Sports
   { id: "athlete-sport", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q5; wdt:P641 ?v. FILTER EXISTS { ?s wdt:P54|wdt:P1344|wdt:P1532|wdt:P2416 [] } ${SL} ${ART}`,
@@ -245,8 +264,11 @@ const SOURCES = [
     value: (r) => TEAM(r.vLabel),
     makers: [{ id: "sport-worldcup", kind: "pick", q: (s) => `Which country won the ${s}?` }] },
   { id: "club-stadium", cat: "sport",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P115 ?v. ${SL} FILTER(?sl >= 60) ${ART}`,
-    makers: [{ id: "sport-stadium", kind: "pick", q: (s) => `What is the home ground of ${s}?`, dPlus: 1 }] },
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?vimg ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P115 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?v wdt:P18 ?vimg } ${ART}`,
+    makers: [
+      { id: "sport-stadium", kind: "pick", q: (s) => `What is the home ground of ${s}?`, dPlus: 1 },
+      { id: "sport-stadium-rev", kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
+    ] },
   { id: "us-league", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?v.
       FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
@@ -266,9 +288,14 @@ const SOURCES = [
   { id: "cheese-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q10943 } UNION { ?s wdt:P279 wd:Q10943 } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     makers: [{ id: "food-cheese", kind: "pick", withImg: true, q: (s) => `Where does ${s} cheese come from?` }] },
+  { id: "produce", cat: "food",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} { ?s wdt:P279+ wd:Q1364 } UNION { ?s wdt:P279+ wd:Q11004 } ?s wdt:P18 ?img. ${SL} ${ART}`,
+    skip: (r) => /\(|berry$|^fruit|vegetable|^nut$/i.test(r.sLabel),
+    makers: [{ id: "food-produce", kind: "image", q: () => "What is this?" }] },
 ];
 
 // ---------------------------------------------------------------- building questions
+const COUNTRIES = new Set(); // modern sovereign states, filled by the first (capital) query
 function groupRows(src, rows) {
   const by = new Map();
   for (const r of rows) {
@@ -278,11 +305,17 @@ function groupRows(src, rows) {
     let g = by.get(id);
     if (!g) by.set(id, (g = { id, label: r.sLabel, sl: +r.sl || 0, art: r.art, img: null, values: new Map(), nums: [], row: r }));
     if (r.img && !g.img) g.img = IMG(r.img);
+    if (r.flag && !g.flag) g.flag = IMG(r.flag);
     const val = src.value ? src.value(r) : r.vLabel;
-    if (val && !isQid(val) && val.length <= 70) g.values.set(norm(val), { label: capFirst(val), id: r.v ? qid(r.v) : val });
+    if (src.modernCountry && COUNTRIES.size && !COUNTRIES.has(norm(val || ""))) continue;
+    if (val && !isQid(val) && val.length <= 70) {
+      const prev = g.values.get(norm(val));
+      g.values.set(norm(val), { label: capFirst(val), id: r.v ? qid(r.v) : val, img: (prev && prev.img) || (r.vimg ? IMG(r.vimg) : null) });
+    }
     const n = src.num ? src.num(r) : r.num != null ? +r.num : null;
     if (n != null && !Number.isNaN(n)) g.nums.push(n);
   }
+  if (src.id === "country-capital") for (const g of by.values()) COUNTRIES.add(norm(g.label));
   if (src.reduce) for (const g of by.values()) {
     const keep = new Set(src.reduce(g.values));
     for (const k of [...g.values.keys()]) if (!keep.has(k)) g.values.delete(k);
@@ -315,6 +348,13 @@ function yearChoices(y) {
 
 const ordinal = (n) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 
+// Which picture (if any) a maker shows: "s" = the subject's photo, "flag" = its flag, "v" = the answer value's photo.
+function pic(maker, g, v) {
+  const k = maker.img || (maker.withImg ? "s" : null);
+  return k === "flag" ? g.flag : k === "s" ? g.img : k === "v" && v ? v.img : null;
+}
+const withPic = (url) => (url ? { img: url } : {});
+
 function makeQuestions(src, maker, groups) {
   const out = [];
   const diff = rankDifficulty(groups, src, maker);
@@ -325,13 +365,14 @@ function makeQuestions(src, maker, groups) {
     const pool = new Map();
     groups.forEach((g) => g.values.forEach((v, k) => pool.set(k, v.label)));
     for (const g of groups) {
-      if (!g.values.size) continue;
+      if (!g.values.size || (maker.single && g.values.size > 1)) continue;
+      if (maker.avoid && [...g.values.values()].some((v) => maker.avoid.includes(v.id))) continue; // single: skip disputed / shared answers
       const vals = [...g.values.keys()];
       if (!maker.overlapOk && vals.some((k) => norm(g.label).includes(k) || k.includes(norm(g.label)))) continue; // answer given away
       const others = [...pool.entries()].filter(([k]) => !g.values.has(k)).map(([, l]) => l);
       if (others.length < nChoices) continue;
       const a = g.values.get(vals[0]).label;
-      out.push(base(g, { q: maker.q(g.label), a, w: pickN(others, Math.max(nChoices, 6)), ...(maker.withImg && g.img ? { img: g.img } : {}), n: nChoices + 1 }));
+      out.push(base(g, { q: maker.q(g.label), a, w: pickN(others, Math.max(nChoices, 6)), ...withPic(pic(maker, g, g.values.get(vals[0]))), n: nChoices + 1 }));
     }
   } else if (maker.kind === "reverse") {
     for (const g of groups) {
@@ -340,7 +381,7 @@ function makeQuestions(src, maker, groups) {
         if (groups.filter((o) => o.values.has(k)).length > 1) continue;
         if (!maker.overlapOk && (norm(g.label).includes(k) || k.includes(norm(g.label)))) continue;
         const others = groups.filter((o) => o !== g).map((o) => o.label);
-        out.push(base(g, { id: `${maker.id}:${g.id}`, q: maker.q(v.label), a: g.label, w: pickN(others, 6), n: 4 }));
+        out.push(base(g, { id: `${maker.id}:${g.id}`, q: maker.q(v.label), a: g.label, w: pickN(others, 6), n: 4, ...withPic(pic(maker, g, v)) }));
         break;
       }
     }
@@ -355,7 +396,7 @@ function makeQuestions(src, maker, groups) {
       if (!g.nums.length) continue;
       const y = Math.min(...g.nums);
       if (y < 1000) continue;
-      out.push(base(g, { q: maker.q(g.label), a: String(y), w: yearChoices(y), sort: 1, n: 4 }));
+      out.push(base(g, { q: maker.q(g.label), a: String(y), w: yearChoices(y), sort: 1, n: 4, ...withPic(pic(maker, g)) }));
     }
   } else if (maker.kind === "numbered") {
     // e.g. US presidents by ordinal; one person can hold several numbers (Cleveland) — skip those.
@@ -378,7 +419,8 @@ function makeQuestions(src, maker, groups) {
     const items = groups.filter((g) => g.nums.length).map((g) => ({
       id: g.id, label: g.label, sl: g.sl, art: g.art,
       num: maker.lower ? Math.min(...g.nums) : Math.max(...g.nums),
-    }));
+      pic: maker.choiceImg === "flag" ? g.flag : maker.choiceImg ? g.img : null,
+    })).filter((x) => !maker.choiceImg || x.pic); // picture-choice questions need a picture on both sides
     const famous = [...items].sort((a, b) => b.sl - a.sl);
     const wanted = (maker.cap || CAP_COMPARE) * 2;
     const seen = new Set();
@@ -401,13 +443,18 @@ function makeQuestions(src, maker, groups) {
         : Math.abs(x.num - y.num) < (maker.minDiff || 1) * 2.5;
       const d = Math.min(3, 1 + (fame > 0.4 ? 1 : 0) + (close ? 1 : 0));
       out.push({ id: `${maker.id}:${key}`, c: src.cat, t: maker.id, d, q: maker.q(), a: win.label, w: [lose.label], n: 2,
-        note: `${maker.note(win)} · ${maker.note(lose)}`, src: win.art });
+        note: `${maker.note(win)} · ${maker.note(lose)}`, src: win.art,
+        ...(maker.choiceImg ? { ai: win.pic, wi: [lose.pic] } : {}) });
     }
   }
+  if (maker.needImg) out.splice(0, out.length, ...out.filter((q) => q.img));
   // Display-friendly answers.
   for (const q of out) {
+    if (!q.img) q.q = q.q.replace(" (pictured)", "");
     q.a = capFirst(q.a); q.w = q.w.map(capFirst);
-    q.w = q.w.filter((w, i, arr) => norm(w) !== norm(q.a) && arr.findIndex((x) => norm(x) === norm(w)) === i);
+    const keep = q.w.map((w, i, arr) => norm(w) !== norm(q.a) && arr.findIndex((x) => norm(x) === norm(w)) === i);
+    q.w = q.w.filter((_, i) => keep[i]);
+    if (q.wi) q.wi = q.wi.filter((_, i) => keep[i]);
   }
   return out.filter((q) => q.w.length >= q.n - 1);
 }

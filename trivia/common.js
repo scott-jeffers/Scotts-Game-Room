@@ -53,6 +53,12 @@ export function prepare(q, r = Math.random) {
   if (q.sort) choices = choices.sort((x, y) => +x - +y);
   const out = { id: q.id, c: q.c, d: q.d, q: q.q, choices, ans: choices.indexOf(q.a) };
   if (q.img) out.img = q.img;
+  if (q.ai && q.wi) {
+    // Picture answers (e.g. two mountains): keep each picture with its label after shuffling.
+    const byLabel = new Map([[q.a, q.ai], ...q.w.map((w, i) => [w, q.wi[i]])]);
+    const ci = choices.map((c) => byLabel.get(c));
+    if (ci.every(Boolean)) out.ci = ci;
+  }
   if (q.src) out.src = q.src;
   if (q.note) out.note = q.note;
   return out;
@@ -120,6 +126,23 @@ export function preload(src, ms = 4000) {
     setTimeout(() => fin(false), ms);
     im.src = src;
   });
+}
+
+/** Preload every picture a question uses (main image + answer pictures). Resolves true only if all loaded. */
+export async function preloadQ(q, ms = 5000) {
+  if (!q) return true;
+  const all = [q.img, ...(q.ci || [])].filter(Boolean);
+  const res = await Promise.all(all.map((u) => preload(u, ms)));
+  return res.every(Boolean);
+}
+
+/** Answer button markup shared by solo and party. extra = html appended inside the button. */
+export function choiceBtn(q, c, i, cls, disabled, extra = "") {
+  const pic = q.ci && q.ci[i];
+  return `<button class="choice ${cls} ${pic ? "has-pic" : ""}" data-i="${i}" ${disabled ? "disabled" : ""}>
+    ${pic ? `<span class="cpic ${/Flag/i.test(pic) ? "flag" : ""}"><img src="${esc(pic)}" alt="" draggable="false">${extra}</span>` : ""}
+    <span class="crow"><span class="let">${q.choices.length === 2 ? (i ? "B" : "A") : LETTERS[i]}</span><span class="txt">${esc(c)}</span>${pic ? "" : extra}</span>
+  </button>`;
 }
 
 /** Wikipedia link shown after a question is answered. */
