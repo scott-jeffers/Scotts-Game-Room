@@ -1,7 +1,9 @@
 // Pure Durak rules (Podkidnoy + optional Perevodnoy/transfer). No Firebase, no DOM.
 // Cards are 2-char strings: rank + suit, e.g. "6S", "TH" (ten of hearts), "AD".
 
-export const RANKS = ["6", "7", "8", "9", "T", "J", "Q", "K", "A"];
+// Full ranks 2..A. A standard Durak deck uses 6..A; the "full deck" option uses all 13.
+export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"];
+const STANDARD = RANKS.slice(4);
 export const SUITS = ["S", "H", "D", "C"];
 export const SUIT_SYM = { S: "♠", H: "♥", D: "♦", C: "♣" };
 export const rankOf = (c) => c[0];
@@ -23,10 +25,14 @@ function shuffle(a, rng) {
 
 export function newState(players, options = {}, rng = Math.random) {
   const order = players.map((p) => p.uid);
-  const deck = shuffle(SUITS.flatMap((s) => RANKS.map((r) => r + s)), rng);
+  const full = String(options.deck) === "52";
+  const deck = shuffle(SUITS.flatMap((s) => (full ? RANKS : STANDARD).map((r) => r + s)), rng);
+  // Optionally remove some random cards nobody will ever see (keep enough to deal everyone 6).
+  const removed = Math.max(0, Math.min(+options.remove || 0, deck.length - order.length * HAND));
+  deck.splice(0, removed);
   const hands = Object.fromEntries(order.map((u) => [u, []]));
   for (let i = 0; i < HAND; i++) for (const u of order) if (deck.length) hands[u].push(deck.pop());
-  // Bottom card of the talon shows trumps. (With 6 players the talon is empty: use the last card dealt.)
+  // Bottom card of the talon shows trumps. (With an empty talon: use the last card dealt.)
   const trumpCard = deck.length ? deck[0] : hands[order[order.length - 1]][HAND - 1];
   const trump = suitOf(trumpCard);
   // Lowest trump leads first.
@@ -35,13 +41,23 @@ export function newState(players, options = {}, rng = Math.random) {
   const s = {
     order, names: Object.fromEntries(players.map((p) => [p.uid, p.name])),
     transfer: !!options.transfer,
+    announcer: options.announcer !== false,
+    full, removed, seed: Math.floor(rng() * 1e9),
     deck, trump, trumpCard, hands,
     table: [], passed: {}, taking: false, discard: 0,
     out: [], finished: false, loser: null,
     attacker, defender: null, bout: 1, log: null,
+    events: [], evn: 0, lastBout: null,
   };
   s.defender = nextActive(s, attacker);
+  ev(s, { t: "start", u: attacker });
   return s;
+}
+
+/** Event feed for animations and the announcer (last few only). */
+function ev(s, e) {
+  s.evn = (s.evn || 0) + 1;
+  s.events = [...(s.events || []), { ...e, n: s.evn }].slice(-8);
 }
 
 /** Firebase drops empty arrays/objects and nulls; restore them. */
@@ -56,6 +72,9 @@ export function normalize(s) {
   s.taking = !!s.taking;
   s.loser = s.loser || null;
   s.log = s.log || null;
+  s.events = s.events || [];
+  s.lastBout = s.lastBout ? { ...s.lastBout, pairs: (s.lastBout.pairs || []).map((p) => ({ a: p.a, d: p.d || null })),
+    draws: s.lastBout.draws || {}, order: s.lastBout.order || [] } : null;
   return s;
 }
 
@@ -96,10 +115,12 @@ const take1 = (arr, c) => arr.splice(arr.indexOf(c), 1);
 export function attack(s, u, c) {
   normalize(s);
   if (!canAttack(s, u, c)) return undefined;
+  const lead = s.table.length === 0;
   take1(s.hands[u], c);
   s.table.push({ a: c, d: null });
   s.passed = {};
   s.log = { uid: u, text: `played ${label(c)}` };
+  ev(s, { t: lead ? "lead" : "throw", u, c, x: s.defender });
   return settle(s);
 }
 
@@ -111,6 +132,7 @@ export function defend(s, u, c, idx) {
   p.d = c;
   s.passed = {};
   s.log = { uid: u, text: `beat ${label(p.a)} with ${label(c)}` };
+  ev(s, { t: "beat", u, c, a: p.a });
   return settle(s);
 }
 
@@ -123,6 +145,7 @@ export function transfer(s, u, c) {
   s.defender = nextActive(s, u);
   s.passed = {};
   s.log = { uid: u, text: `transferred with ${label(c)}!` };
+  ev(s, { t: "transfer", u, c, x: s.defender });
   return settle(s);
 }
 
@@ -132,6 +155,7 @@ export function takeCards(s, u) {
   s.taking = true;
   s.passed = {};
   s.log = { uid: u, text: "is taking the cards" };
+  ev(s, { t: "take", u, k: s.table.reduce((a, p) => a + (p.d ? 2 : 1), 0) });
   return settle(s);
 }
 
@@ -140,13 +164,19 @@ export function pass(s, u) {
   if (s.finished || u === s.defender || !isActive(s, u) || !s.table.length || s.passed[u]) return undefined;
   if (!s.taking && undefended(s) > 0) return undefined; // wait for the defender first
   s.passed[u] = true;
+  ev(s, { t: "pass", u });
   return settle(s);
 }
 
-/** An attacker is "done" if they passed or have nothing they could add. */
+/**
+ * An attacker is "done" if they passed, or if nobody could add anything for reasons everyone
+ * can see (the table is full / the defender can't take more, or they have no cards).
+ * We deliberately do NOT peek at whether their cards match — waiting on everyone to pass keeps
+ * bluffing possible, instead of the bout ending instantly and revealing that nobody had a match.
+ */
 function attackerDone(s, u) {
   if (s.passed[u]) return true;
-  return !s.hands[u].some((c) => canAttack(s, u, c));
+  return !roomToAttack(s) || s.hands[u].length === 0;
 }
 
 /** End the bout if everyone is done. */
@@ -166,6 +196,9 @@ function settle(s) {
 
 function endBout(s, took) {
   const def = s.defender;
+  const pairs = s.table.map((p) => ({ a: p.a, d: p.d || null }));
+  const count = pairs.reduce((a, p) => a + (p.d ? 2 : 1), 0);
+  ev(s, { t: took ? "took" : "beaten", u: def, k: count });
   s.table = []; s.passed = {}; s.taking = false; s.bout += 1;
   // Refill: main attacker, then others clockwise, defender last.
   const seq = [];
@@ -174,20 +207,39 @@ function endBout(s, took) {
     if (u !== def && isActive(s, u)) seq.push(u);
   }
   seq.push(def);
-  for (const u of seq) while (s.hands[u].length < HAND && s.deck.length) s.hands[u].push(s.deck.pop());
+  const draws = {};
+  const hadDeck = s.deck.length > 0;
+  for (const u of seq) while (s.hands[u].length < HAND && s.deck.length) { s.hands[u].push(s.deck.pop()); draws[u] = (draws[u] || 0) + 1; }
+  s.lastBout = { n: s.bout - 1, took, defender: def, pairs, draws, order: seq.filter((u) => draws[u]) };
+  if (hadDeck && !s.deck.length) ev(s, { t: "deckempty" });
   // Out of cards with an empty talon = safe.
-  if (!s.deck.length) for (const u of s.order) if (isActive(s, u) && !s.hands[u].length) s.out.push(u);
+  if (!s.deck.length) for (const u of s.order) if (isActive(s, u) && !s.hands[u].length) { s.out.push(u); ev(s, { t: "out", u }); }
   const left = s.order.filter((u) => isActive(s, u));
   if (left.length <= 1) {
     s.finished = true;
     s.loser = left[0] || null; // null = draw
     s.defender = null;
+    ev(s, { t: "finish", u: s.loser });
     return;
   }
   let next = took ? nextActive(s, def) : (isActive(s, def) ? def : nextActive(s, def));
   if (!isActive(s, next)) next = left[0];
   s.attacker = next;
   s.defender = nextActive(s, next);
+}
+
+/**
+ * How long a bot waits before acting (the room calls this with the raw state).
+ * Long after a round ends so the sweep + dealing animations can play; random during throw-in
+ * windows so a bot's timing never reveals whether it holds a matching card.
+ */
+export function botDelay(raw) {
+  const s = normalize(structuredClone(raw || {}));
+  if (!s.order) return 1000;
+  if (!s.table.length) return s.bout > 1 ? 3000 : 1400;
+  const open = s.table.some((p) => !p.d);
+  if (s.taking || !open) return 1300 + Math.random() * 1500;
+  return 1100 + Math.random() * 800;
 }
 
 // ---------------- Computer player ----------------
