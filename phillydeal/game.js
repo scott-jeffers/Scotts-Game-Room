@@ -65,7 +65,7 @@ function setHtml(st, { clickable = false, fresh = new Set() } = {}) {
     const c = CARDS[id], wild = c.kind === "wild";
     const band = wild ? cardBand(c, st.color) : col.hex;
     const tag = wild && clickable ? "button" : "div";
-    return `<${tag} class="fc ${wild ? "wild" : ""} ${fresh.has(id) ? "pop" : ""}" ${wild && clickable ? `data-wild="${id}"` : ""}>
+    return `<${tag} class="pdc ${wild ? "wild" : ""} ${fresh.has(id) ? "pop" : ""}" ${wild && clickable ? `data-wild="${id}"` : ""}>
       <span class="fb" style="background:${band};color:${wild ? "#fff" : col.ink}">${esc(shortName(id))}${wild && clickable ? " ⇄" : ""}</span>
       <span class="fe">${EMO[st.color]}</span></${tag}>`;
   }).join("");

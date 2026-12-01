@@ -454,14 +454,14 @@ button.mc.wild { cursor: pointer; outline: 2px dashed #ffd36b; outline-offset: -
 .myfan .hint { width: 100%; text-align: center; color: var(--muted); font-size: .85rem; padding: 1.4rem .5rem; line-height: 1.5; }
 .fset { width: 78px; display: flex; flex-direction: column; }
 .fcards { display: flex; flex-direction: column; border-radius: 8px; }
-.fc { height: 56px; width: 100%; border-radius: 7px; background: #fbf8f1; border: none; color: #1d1d1d; padding: 0; text-align: left;
+.pdc { height: 56px; width: 100%; border-radius: 7px; background: #fbf8f1; border: none; color: #1d1d1d; padding: 0; text-align: left;
   box-shadow: 0 1px 3px #0007, 0 0 0 1px #0000000f; position: relative; overflow: hidden; display: block; flex: none; }
-.fc + .fc { margin-top: -36px; }
-.fc .fb { display: block; height: 20px; font-size: .6rem; font-weight: 700; padding: 4px 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fc .fe { position: absolute; right: 5px; bottom: 3px; font-size: 1.1rem; }
-.fc.wild .fb { text-shadow: 0 1px 2px #000a; }
-button.fc.wild { cursor: pointer; }
-.fc.pop { animation: popin .5s cubic-bezier(.3, 1.6, .5, 1); }
+.pdc + .pdc { margin-top: -36px; }
+.pdc .fb { display: block; height: 20px; font-size: .6rem; font-weight: 700; padding: 4px 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdc .fe { position: absolute; right: 5px; bottom: 3px; font-size: 1.1rem; }
+.pdc.wild .fb { text-shadow: 0 1px 2px #000a; }
+button.pdc.wild { cursor: pointer; }
+.pdc.pop { animation: popin .5s cubic-bezier(.3, 1.6, .5, 1); }
 .fset.full .fcards { box-shadow: 0 0 0 2px var(--accent), 0 0 12px #ffc14560; }
 .fmeta { display: flex; justify-content: space-between; align-items: center; font-size: .62rem; color: #ffffffa8; margin-top: 4px; }
 .fset.full .fmeta { color: var(--accent); }
@@ -470,15 +470,15 @@ button.fc.wild { cursor: pointer; }
 .pdots i.on { background: var(--c); box-shadow: 0 0 0 1px #ffffff40; }
 .myfan.compact { gap: .5rem .35rem; }
 .myfan.compact .fset { width: 68px; }
-.myfan.compact .fc { height: 46px; }
-.myfan.compact .fc + .fc { margin-top: -29px; }
-.myfan.compact .fc .fb { height: 17px; font-size: .54rem; padding-top: 3px; }
-.myfan.compact .fc .fe { font-size: .9rem; }
+.myfan.compact .pdc { height: 46px; }
+.myfan.compact .pdc + .pdc { margin-top: -29px; }
+.myfan.compact .pdc .fb { height: 17px; font-size: .54rem; padding-top: 3px; }
+.myfan.compact .pdc .fe { font-size: .9rem; }
 .myfan.tiny .fset { width: 58px; }
-.myfan.tiny .fc { height: 36px; }
-.myfan.tiny .fc + .fc { margin-top: -22px; }
-.myfan.tiny .fc .fb { height: 14px; font-size: .5rem; padding: 2px 4px 0; }
-.myfan.tiny .fc .fe { font-size: .7rem; }
+.myfan.tiny .pdc { height: 36px; }
+.myfan.tiny .pdc + .pdc { margin-top: -22px; }
+.myfan.tiny .pdc .fb { height: 14px; font-size: .5rem; padding: 2px 4px 0; }
+.myfan.tiny .pdc .fe { font-size: .7rem; }
 .sheetfan { overflow: visible; }
 .pl1 { display: flex; align-items: center; gap: .3rem; min-width: 0; }
 .pl1 .stars { margin: 0; }
