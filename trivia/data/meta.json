@@ -1,0 +1,25 @@
+{
+ "updated": "2026-12-01",
+ "total": 3379,
+ "counts": {
+  "geo": 781,
+  "hist": 372,
+  "sci": 377,
+  "art": 189,
+  "film": 527,
+  "music": 535,
+  "sport": 419,
+  "food": 179
+ },
+ "categories": {
+  "geo": "Geography",
+  "hist": "History",
+  "sci": "Science & Nature",
+  "art": "Art & Books",
+  "film": "Movies & TV",
+  "music": "Music",
+  "sport": "Sports",
+  "food": "Food & Drink"
+ },
+ "sources": "Questions generated from Wikidata (CC0) and Wikipedia (CC BY-SA 4.0)."
+}
