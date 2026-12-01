@@ -64,10 +64,16 @@ export const faceUp = (s, u) => { const t = s.table[u] || []; return t.length ? 
 /** Face-up rank including this battle's upgrades (capped at Ace). */
 export const eff = (s, u) => { const f = faceUp(s, u); return f ? Math.min(ACE, rv(f.c) + s.up[u]) : -1; };
 
+/**
+ * Upgrading only makes sense when you're tied or behind AND have enough chips to at least tie
+ * (a tie forces a war). Already ahead, or too far behind to catch up → no option.
+ */
 export function canUpgrade(s, u) {
-  return s.chips && !s.finished && s.phase === "upgrade" && s.order.includes(u) && s.coins[u] > 0 && eff(s, u) < ACE;
+  if (!s.chips || s.finished || s.phase !== "upgrade" || !s.order.includes(u)) return false;
+  const me = eff(s, u), them = eff(s, other(s, u));
+  return me < ACE && me <= them && s.coins[u] >= Math.max(1, them - me);
 }
-/** Does this player still have a meaningful decision (tied or behind, chips in hand, room to climb)? */
+/** Does this player still have a meaningful decision (tied or behind, enough chips to catch up)? */
 export function needsInput(s, u) {
   return canUpgrade(s, u) && !s.done[u] && eff(s, u) <= eff(s, other(s, u));
 }

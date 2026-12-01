@@ -21,6 +21,7 @@ const RULES = `<h2>⚔️ How to play War</h2>
   <li>Once both cards are face up, spend chips to <b>upgrade your card</b>: 1 chip = +1 rank (7 → 8 → 9…).</li>
   <li>If your opponent upgrades, you can <b>counter</b> with an upgrade of your own. Back and forth until someone stops.</li>
   <li>You can never upgrade above an <b>Ace</b>.</li>
+  <li>You're only asked when it matters: you're tied or behind <i>and</i> have enough chips to at least tie.</li>
   <li>Still tied after upgrades? It's a regular <b>war</b> — 3 down, 1 up. Upgrades only last for that battle.</li>
 </ul>
 <h3>⏱️ Quick game</h3>
