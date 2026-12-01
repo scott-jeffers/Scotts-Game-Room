@@ -98,3 +98,56 @@ table.score { width: 100%; border-collapse: collapse; font-size: .92rem; }
 .opt.sel { background: var(--accent); color: var(--accent-ink); }
 
 @media (max-width: 380px) { .die { width: 50px; height: 50px; } .dice { gap: .4rem; } }
+
+/* ---------- lobby extras ---------- */
+button.small { padding: .3em .7em; font-size: .85rem; }
+.kick { margin-left: auto; color: var(--muted); }
+.addbot { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .8rem 0; }
+.toggle { display: flex; gap: .7rem; align-items: flex-start; color: var(--text); background: var(--panel-2);
+  border-radius: 10px; padding: .7rem; margin: .5rem 0; cursor: pointer; }
+.toggle input { width: 1.2rem; height: 1.2rem; margin: .15rem 0 0; flex: none; accent-color: var(--accent); }
+
+/* ---------- durak ---------- */
+.durak { max-width: 640px; margin: 0 auto; padding: .8rem; display: flex; flex-direction: column; gap: .7rem; }
+.opps { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+.opp { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: .5rem .6rem; min-width: 92px; text-align: center; }
+.opp.def { border-color: var(--held); }
+.opp.safe { opacity: .55; }
+.opp .oname { font-weight: 600; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.small { font-size: .78rem; }
+.backs { display: flex; justify-content: center; height: 26px; margin-bottom: .2rem; }
+.backs i { width: 17px; height: 25px; border-radius: 3px; margin-left: -9px; border: 1px solid #fff4;
+  background: repeating-linear-gradient(45deg, #b33a3a, #b33a3a 3px, #8e2a2a 3px, #8e2a2a 6px); }
+.backs i:first-child { margin-left: 0; }
+.felt { background: radial-gradient(ellipse at center, #1f5a3c, #143d29); border-radius: 18px; padding: .8rem;
+  display: flex; gap: .8rem; align-items: center; min-height: 150px; border: 1px solid #0006; }
+.pile { display: flex; flex-direction: column; align-items: center; gap: .3rem; flex: none; width: 96px; }
+.deck { position: relative; width: 96px; height: 80px; }
+.deck .trumpcard { position: absolute; left: 30px; top: 14px; width: 64px; height: 50px; background: #fff;
+  color: #111; border-radius: 6px; display: flex; flex-direction: row; gap: 2px; padding-left: 22px; align-items: center; justify-content: center; font-weight: 800; }
+.deck .trumpcard.red { color: #d22; }
+.deck .back { position: absolute; left: 4px; top: 4px; z-index: 1; width: 52px; height: 72px; border-radius: 6px; border: 2px solid #fff;
+  background: repeating-linear-gradient(45deg, #b33a3a, #b33a3a 4px, #8e2a2a 4px, #8e2a2a 8px);
+  display: grid; place-items: center; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000; }
+.deck.empty { display: grid; place-items: center; }
+.big-suit { font-size: 2.6rem; }
+.big-suit.red { color: #ff5a5a; }
+.table-cards { display: flex; flex-wrap: wrap; gap: .9rem .5rem; flex: 1; align-items: center; justify-content: center; }
+.pair { position: relative; width: 62px; height: 112px; }
+.pair .pc { position: absolute; left: 0; top: 0; }
+.pair .pc.over { left: 10px; top: 38px; transform: rotate(6deg); }
+.pc { width: 50px; height: 72px; padding: 0; border-radius: 7px; background: #fff; color: #111; border: 2px solid #ccc;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 6px; line-height: 1.05; font-weight: 800;
+  box-shadow: 0 2px 4px #0005; transition: transform .12s; }
+.pc:disabled { opacity: 1; cursor: default; }
+.pc.red { color: #d22; }
+.pc .rank { font-size: 1.15rem; }
+.pc .suit { font-size: 1.3rem; }
+.pc.target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); cursor: pointer; animation: pulse 1s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px #f5b83d88; } }
+.hand { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; padding-bottom: 1rem; }
+.hand .pc.trump { background: #fff8e1; }
+.hand .pc.dim { filter: brightness(.6); }
+.hand .pc.ok { border-color: var(--good); }
+.hand .pc.sel { transform: translateY(-10px); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.redtxt { color: #ff5a5a; }

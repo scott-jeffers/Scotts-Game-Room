@@ -1,7 +1,7 @@
 import { startRoom, esc } from "../shared/room.js";
 import {
   UPPER, LOWER, LABELS, HINTS, newState, normalize, currentUid, roll, toggleHold, choose,
-  scoreFor, totals, ranking,
+  scoreFor, totals, ranking, botMove,
 } from "./logic.js";
 
 const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
@@ -18,6 +18,8 @@ startRoom({
   minPlayers: 1,
   maxPlayers: 6,
   newState,
+  botMove,
+  botDelay: 1000,
   render(el, ctx) {
     const s = normalize(structuredClone(ctx.state));
     const cur = currentUid(s);

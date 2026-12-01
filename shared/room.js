@@ -6,6 +6,8 @@ import {
 } from "./firebase.js";
 
 const NAME_KEY = "sgr:name";
+const BOT_NAMES = ["🤖 Robo", "🤖 Chip", "🤖 Pixel", "🤖 Byte", "🤖 Gizmo", "🤖 Sparky", "🤖 Bolt", "🤖 Widget"];
+const LEVELS = ["easy", "medium", "hard"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export { esc };
 
@@ -109,14 +111,26 @@ export async function startRoom(game) {
     const stateRef = ref(db, `lobbies/${game.id}/${lobbyId}/state`);
     const metaRef = ref(db, `lobbies/${game.id}/${lobbyId}/meta`);
 
+    const lobbyPath = `lobbies/${game.id}/${lobbyId}`;
+    let latest = null; // most recent lobby snapshot
     const ctxBase = {
       uid, lobbyId, spectator,
       /** Atomically change the game state: act(state => newState). Return undefined to cancel. */
       act: (fn) => runTransaction(stateRef, (s) => (s == null ? undefined : fn(structuredClone(s)))),
       restart: async (players) => {
-        await set(stateRef, game.newState(players));
+        const options = (latest && latest.meta && latest.meta.options) || {};
+        await set(stateRef, game.newState(players, options));
         await update(metaRef, { status: "playing" });
       },
+      addBot: async (level) => {
+        const taken = new Set(playerList(latest).map((p) => p.name));
+        const pool = BOT_NAMES.filter((n) => !taken.has(n));
+        const name = pool[Math.floor(Math.random() * pool.length)] || `Bot ${taken.size + 1}`;
+        const id = "bot-" + Math.random().toString(36).slice(2, 10);
+        await set(ref(db, `${lobbyPath}/players/${id}`), { name, bot: true, level, online: true, joinedAt: Date.now() });
+      },
+      removePlayer: (id) => remove(ref(db, `${lobbyPath}/players/${id}`)),
+      setOption: (key, val) => set(ref(db, `${lobbyPath}/meta/options/${key}`), val),
       leave: async () => {
         await remove(meRef);
         location.href = "../";
@@ -126,11 +140,36 @@ export async function startRoom(game) {
     onValue(lobbyRef, (s) => {
       const data = s.val();
       if (!data) return showJoin("This lobby was closed.");
+      latest = data;
       const players = playerList(data);
       const status = (data.meta && data.meta.status) || "waiting";
       if (status === "waiting" || !data.state) showWaiting(data, players, ctxBase);
-      else showGame(data, players, ctxBase);
+      else { showGame(data, players, ctxBase); driveBots(data, players, ctxBase); }
     });
+  }
+
+  // ---- Bots: one browser (the host, or the first online human) makes their moves.
+  let botTimer = null;
+  function driveBots(lobby, players, ctx) {
+    clearTimeout(botTimer);
+    if (!game.botMove || !lobby.state) return;
+    const bots = players.filter((p) => p.bot);
+    if (!bots.length) return;
+    const humans = players.filter((p) => !p.bot && p.online);
+    const host = lobby.meta && lobby.meta.host;
+    const runner = humans.find((p) => p.uid === host) || humans[0];
+    if (!runner || runner.uid !== ctx.uid) return;
+    for (const b of bots) {
+      const trial = game.botMove(structuredClone(lobby.state), b.uid, b.level || "medium");
+      if (trial !== undefined) {
+        botTimer = setTimeout(() => {
+          ctx.act((s) => game.botMove(s, b.uid, b.level || "medium"))
+            .then((r) => { if (!r.committed && latest) driveBots(latest, playerList(latest), ctx); })
+            .catch(console.error);
+        }, game.botDelay || 900);
+        return;
+      }
+    }
   }
 
   function showWaiting(lobby, players, ctx) {
@@ -146,7 +185,19 @@ export async function startRoom(game) {
           <li class="${p.online ? "" : "offline"}">
             <span class="dot"></span>${esc(p.name)}${p.uid === ctx.uid ? " <span class='muted'>(you)</span>" : ""}
             ${lobby.meta && lobby.meta.host === p.uid ? " <span class='pill'>host</span>" : ""}
+            ${p.bot ? ` <span class="pill">${esc(p.level || "medium")}</span>` : ""}
+            ${p.bot && !ctx.spectator ? `<button class="ghost small kick" data-id="${esc(p.uid)}" title="Remove bot">✕</button>` : ""}
           </li>`).join("")}</ul>
+        ${game.botMove && !ctx.spectator && players.length < game.maxPlayers ? `
+          <div class="addbot">
+            <span class="muted">Add a computer player:</span>
+            ${LEVELS.map((l) => `<button class="small" data-level="${l}">+ ${l[0].toUpperCase() + l.slice(1)}</button>`).join("")}
+          </div>` : ""}
+        ${(game.options || []).length ? `<h3>Rules</h3>${game.options.map((o) => {
+          const on = !!(lobby.meta && lobby.meta.options && lobby.meta.options[o.key]);
+          return `<label class="toggle"><input type="checkbox" data-opt="${o.key}" ${on ? "checked" : ""} ${ctx.spectator ? "disabled" : ""}>
+            <span><b>${esc(o.label)}</b><br><small class="muted">${esc(o.help || "")}</small></span></label>`;
+        }).join("")}` : ""}
         ${ctx.spectator ? `<p class="muted">Lobby is full — you're watching.</p>` : ""}
         <button id="start" class="primary big" ${canStart ? "" : "disabled"}>
           ${players.length < game.minPlayers ? `Need ${game.minPlayers}+ players` : "Start game"}
@@ -157,6 +208,9 @@ export async function startRoom(game) {
       try { await navigator.clipboard.writeText(link); root.querySelector("#copy").textContent = "Copied!"; } catch {}
     };
     root.querySelector("#start").onclick = () => ctx.restart(players);
+    root.querySelectorAll("[data-level]").forEach((b) => (b.onclick = () => ctx.addBot(b.dataset.level)));
+    root.querySelectorAll(".kick").forEach((b) => (b.onclick = () => ctx.removePlayer(b.dataset.id)));
+    root.querySelectorAll("[data-opt]").forEach((c) => (c.onchange = () => ctx.setOption(c.dataset.opt, c.checked)));
     const lv = root.querySelector("#leave");
     if (lv) lv.onclick = ctx.leave;
   }
