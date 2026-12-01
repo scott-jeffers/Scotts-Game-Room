@@ -24,6 +24,8 @@ let selected = null;   // category tapped by the local player
 let busy = false;
 let prev = null;       // previous state, for sounds & animations
 let flashKey = null;
+let spinUntil = 0;      // ignore taps while dice are tumbling
+let spinTimers = [];
 
 startRoom({
   id: "yahtzee",
@@ -118,7 +120,7 @@ startRoom({
       btn = `<button id="roll" class="primary big">🎲 ${rolled ? `Roll again · ${s.rollsLeft} left` : "Roll the dice"}</button>`;
     } else btn = `<button class="big" disabled>👆 Tap a box above to score</button>`;
 
-    const canHold = myTurn && rolled && s.rollsLeft > 0;
+    const canHold = myTurn && rolled;
     el.innerHTML = `
       <div class="screen yz">
         <div class="statusbar">${status}<span class="sub">${sub}</span></div>
@@ -139,7 +141,6 @@ startRoom({
         <div class="yz-dock">
           <div class="dice">${s.dice.map((v, i) => `
             <button class="die ${s.held[i] && rolled ? "held" : ""} ${animate && !s.held[i] ? "rolling" : ""} ${rolled ? "" : "blank"}"
-              style="${animate && !s.held[i] ? `animation-delay:${i * 40}ms` : ""}"
               data-i="${i}" ${canHold ? "" : "disabled"} aria-label="Die ${i + 1}">${rolled ? face(v) : "?"}</button>`).join("")}
           </div>
           ${btn}
@@ -147,9 +148,35 @@ startRoom({
       </div>`;
     flashKey = null;
 
+    // ---- rolling animation: unheld dice flicker through random faces, then land one by one
+    spinTimers.forEach(clearTimeout); spinTimers = [];
+    if (animate) {
+      const rolling = [...el.querySelectorAll(".die.rolling")];
+      spinUntil = Date.now() + 450 + rolling.length * 90;
+      rolling.forEach((d, k) => {
+        const final = s.dice[+d.dataset.i];
+        const stopAt = 420 + k * 90;
+        const tick = (t) => {
+          if (t >= stopAt) {
+            d.innerHTML = face(final);
+            d.classList.remove("rolling"); d.classList.add("land");
+            sfx.tap();
+            return;
+          }
+          d.innerHTML = face(1 + Math.floor(Math.random() * 6));
+          spinTimers.push(setTimeout(() => tick(t + 70), 70));
+        };
+        tick(0);
+      });
+    }
+
     // ---- events
-    el.querySelector("#roll")?.addEventListener("click", () => { selected = null; act((st) => roll(st, ctx.uid)); });
+    el.querySelector("#roll")?.addEventListener("click", () => {
+      if (Date.now() < spinUntil) return;
+      selected = null; act((st) => roll(st, ctx.uid));
+    });
     el.querySelectorAll(".die").forEach((b) => b.addEventListener("click", () => {
+      if (Date.now() < spinUntil) return;
       sfx.tap(); act((st) => toggleHold(st, ctx.uid, +b.dataset.i));
     }));
     el.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => {

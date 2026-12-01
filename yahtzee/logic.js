@@ -96,7 +96,8 @@ export function roll(s, uid, rng = Math.random) {
 
 export function toggleHold(s, uid, i) {
   normalize(s);
-  if (s.finished || currentUid(s) !== uid || s.rollsLeft === 3 || s.rollsLeft === 0) return undefined;
+  // Holding after the last roll does nothing, but it helps people plan — so allow it.
+  if (s.finished || currentUid(s) !== uid || s.rollsLeft === 3) return undefined;
   s.held[i] = !s.held[i];
   return s;
 }
