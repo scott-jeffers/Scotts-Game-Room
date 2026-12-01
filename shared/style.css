@@ -545,3 +545,6 @@ button.pdc.wild { cursor: pointer; }
 .myfan.micro .pdc .fe { font-size: .55rem; bottom: 1px; }
 .myfan.micro .fmeta { font-size: .5rem; }
 .myfan.micro .pdots i { width: 4px; height: 4px; }
+.toggle.selectopt { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.toggle.selectopt select { font: inherit; font-size: .9rem; padding: .45em .6em; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); max-width: 100%; }

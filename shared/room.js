@@ -12,6 +12,13 @@ const LEVELS = ["easy", "medium", "hard"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export { esc };
 
+/** An option's current value: what the lobby set, else the option's default (`def`), else off. */
+function optionValue(o, lobby) {
+  const set = lobby && lobby.meta && lobby.meta.options;
+  if (set && set[o.key] !== undefined) return set[o.key];
+  return o.def !== undefined ? o.def : (o.choices ? o.choices[0].v : false);
+}
+
 export function cleanLobbyId(s) {
   return String(s || "").toLowerCase().trim()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
@@ -128,7 +135,8 @@ export async function startRoom(game) {
       /** Atomically change the game state: act(state => newState). Return undefined to cancel. */
       act: (fn) => runTransaction(stateRef, (s) => (s == null ? undefined : fn(structuredClone(s)))),
       restart: async (players) => {
-        const options = (latest && latest.meta && latest.meta.options) || {};
+        const options = Object.fromEntries((game.options || []).map((o) => [o.key, optionValue(o, latest)]));
+        Object.assign(options, (latest && latest.meta && latest.meta.options) || {});
         await set(stateRef, game.newState(players, options));
         await update(metaRef, { status: "playing" });
       },
@@ -205,8 +213,11 @@ export async function startRoom(game) {
             ${LEVELS.map((l) => `<button class="small" data-level="${l}">+ ${l[0].toUpperCase() + l.slice(1)}</button>`).join("")}
           </div>` : ""}
         ${(game.options || []).length ? `<h3>Rules</h3>${game.options.map((o) => {
-          const on = !!(lobby.meta && lobby.meta.options && lobby.meta.options[o.key]);
-          return `<label class="toggle"><input type="checkbox" data-opt="${o.key}" ${on ? "checked" : ""} ${ctx.spectator ? "disabled" : ""}>
+          const val = optionValue(o, lobby);
+          if (o.choices) return `<label class="toggle selectopt"><span><b>${esc(o.label)}</b><br><small class="muted">${esc(o.help || "")}</small></span>
+            <select data-optsel="${o.key}" ${ctx.spectator ? "disabled" : ""}>${o.choices.map((c) =>
+              `<option value="${esc(c.v)}" ${String(c.v) === String(val) ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>`;
+          return `<label class="toggle"><input type="checkbox" data-opt="${o.key}" ${val ? "checked" : ""} ${ctx.spectator ? "disabled" : ""}>
             <span><b>${esc(o.label)}</b><br><small class="muted">${esc(o.help || "")}</small></span></label>`;
         }).join("")}` : ""}
         ${ctx.spectator ? `<p class="muted">Lobby is full — you're watching.</p>` : ""}
@@ -222,6 +233,7 @@ export async function startRoom(game) {
     root.querySelectorAll("[data-level]").forEach((b) => (b.onclick = () => ctx.addBot(b.dataset.level)));
     root.querySelectorAll(".kick").forEach((b) => (b.onclick = () => ctx.removePlayer(b.dataset.id)));
     root.querySelectorAll("[data-opt]").forEach((c) => (c.onchange = () => ctx.setOption(c.dataset.opt, c.checked)));
+    root.querySelectorAll("[data-optsel]").forEach((c) => (c.onchange = () => ctx.setOption(c.dataset.optsel, c.value)));
     const lv = root.querySelector("#leave");
     if (lv) lv.onclick = ctx.leave;
   }

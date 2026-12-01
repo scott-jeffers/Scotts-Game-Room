@@ -1,0 +1,50 @@
+/* Durak-only styles (loaded after shared/style.css). */
+
+/* ---- announcer ---- */
+.felt { position: relative; }
+.vic { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 4; display: flex; align-items: flex-start; gap: .4rem;
+  padding: .35rem .6rem .35rem .4rem; border-radius: 14px; background: #120d20e6; border: 1px solid #ffffff22;
+  box-shadow: 0 6px 18px #0008; color: #fff; font-size: .8rem; line-height: 1.25; pointer-events: none;
+  opacity: 0; transform: translateY(-8px) scale(.97); transition: opacity .25s, transform .25s; }
+.vic.on { opacity: 1; transform: none; animation: vicin .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes vicin { from { transform: translateY(-10px) scale(.9); } }
+.vic .mic { font-size: 1.05rem; flex: none; filter: drop-shadow(0 1px 2px #000); animation: mic 1.2s ease-in-out infinite; }
+@keyframes mic { 50% { transform: rotate(-12deg) scale(1.08); } }
+.vic .vt { font-family: var(--fun); font-weight: 500; }
+
+/* ---- the round that just ended, held then swept away ---- */
+.fx-resolve { position: fixed; z-index: 30; pointer-events: none; display: flex; }
+.fx-resolve .table-cards { width: 100%; height: 100%; }
+.fx-verdict { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; z-index: 2;
+  font-family: var(--fun); font-weight: 700; font-size: clamp(1.4rem, 7vw, 2.1rem); padding: .15em .6em; border-radius: 14px;
+  color: #fff; text-shadow: 0 2px 0 #0008; box-shadow: 0 8px 24px #000a; animation: verdict .5s cubic-bezier(.3, 1.7, .5, 1) .15s both; }
+.fx-verdict.beaten { background: linear-gradient(180deg, #4da3ff, #2b6fc0); }
+.fx-verdict.took { background: linear-gradient(180deg, #ff6b9a, #c43c6c); }
+.fx-verdict.bye { animation: verdictbye .35s ease-in forwards; }
+@keyframes verdict { from { transform: translate(-50%, -50%) scale(.2) rotate(-10deg); opacity: 0; } }
+@keyframes verdictbye { to { transform: translate(-50%, -80%) scale(.8); opacity: 0; } }
+
+/* ---- dealing ---- */
+.fx-back { position: fixed; z-index: 31; pointer-events: none; width: var(--cw); height: var(--ch); border-radius: 7px; border: 2px solid #fff;
+  background: repeating-linear-gradient(45deg, #e0457b, #e0457b 4px, #a92b5a 4px, #a92b5a 8px); box-shadow: 0 4px 10px #0008; }
+.hand .pc.incoming { visibility: hidden; }
+
+/* ---- comic stickers ---- */
+.fx-sticker { position: fixed; z-index: 45; pointer-events: none; font-size: 64px; line-height: 1; transform: translate(-50%, -50%);
+  filter: drop-shadow(0 6px 10px #000a); animation: sticker 1.45s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+@keyframes sticker {
+  0%   { transform: translate(-50%, -50%) scale(0) rotate(-30deg); opacity: 0; }
+  20%  { transform: translate(-50%, -50%) scale(1.35) rotate(10deg); opacity: 1; }
+  35%  { transform: translate(-50%, -50%) scale(1) rotate(-6deg); }
+  50%  { transform: translate(-50%, -50%) scale(1.06) rotate(4deg); }
+  80%  { transform: translate(-50%, -70%) scale(1) rotate(0); opacity: 1; }
+  100% { transform: translate(-50%, -110%) scale(.8); opacity: 0; } }
+
+/* ---- Done button with an auto-pass timer ---- */
+.donebtn { position: relative; overflow: hidden; }
+.donebtn .timer { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: #0006; transform-origin: left;
+  animation-name: drain; animation-timing-function: linear; animation-fill-mode: both; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+.pile .info { white-space: nowrap; }
+.pile .deckinfo { font-size: .62rem; opacity: .75; }
