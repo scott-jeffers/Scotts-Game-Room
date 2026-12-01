@@ -33,6 +33,7 @@ let lastKey = "";       // skip full re-renders when nothing on the board change
 let emoteSeen = null;   // uid -> last emote timestamp we've shown
 const emoteShow = {};   // uid -> { e, start } currently floating
 let lastEmoteAt = 0;
+let pickerOpen = false;  // survives re-renders (bots and other players redraw the screen constantly)
 
 startRoom({
   id: "yahtzee",
@@ -59,7 +60,11 @@ startRoom({
     const humans = ctx.players.filter((p) => !p.bot && p.online);
     const runner = humans.find((p) => p.uid === (ctx.lobby.meta || {}).host) || humans[0];
     const amRunner = !!runner && runner.uid === ctx.uid;
-    const sendEmote = (uid, e) => set(ref(db, `lobbies/yahtzee/${ctx.lobbyId}/emotes/${uid}`), { e, t: Date.now() }).catch(console.error);
+    const sendEmote = (uid, e) => {
+      const t = Date.now();
+      if (uid === ctx.uid) { emoteSeen = emoteSeen || {}; emoteSeen[uid] = t; emoteShow[uid] = { e, start: t }; renderEmotes(el, cols, lblPct); sfx.tap(); }
+      return set(ref(db, `lobbies/yahtzee/${ctx.lobbyId}/emotes/${uid}`), { e, t }).catch((err) => { console.error(err); toast("Emote didn't send", "pink"); });
+    };
 
     // ---- emotes arriving
     const em = ctx.lobby.emotes || {};
@@ -170,7 +175,7 @@ startRoom({
             </tbody>
           </table>
           <div class="emote-layer"></div>
-          ${canEmote ? `<div class="emote-picker" hidden>${EMOTES.map((e) => `<button data-emote="${e}">${e}</button>`).join("")}</div>` : ""}
+          ${canEmote ? `<div class="emote-picker" ${pickerOpen ? "" : "hidden"}>${EMOTES.map((e) => `<button data-emote="${e}">${e}</button>`).join("")}</div>` : ""}
         </div>
         <div class="yz-dock">
           <div class="dice">${s.dice.map((v, i) => {
@@ -232,12 +237,15 @@ startRoom({
     el.querySelector("#again")?.addEventListener("click", () => ctx.restart(s.order.map((uid) => ({ uid, name: s.names[uid] }))));
     el.querySelector("#lobby")?.addEventListener("click", () => ctx.backToLobby());
 
-    // emote picker
+    // emote picker (its open/closed state lives outside the DOM, so redraws don't close it)
     const picker = el.querySelector(".emote-picker");
-    el.querySelector("[data-emote-open]")?.addEventListener("click", () => { picker.hidden = !picker.hidden; sfx.tap(); });
-    picker?.querySelectorAll("[data-emote]").forEach((b) => b.addEventListener("click", () => {
-      picker.hidden = true;
-      if (Date.now() - lastEmoteAt < 1200) return;  // gentle spam limit
+    const setPicker = (open) => { pickerOpen = open; if (picker) picker.hidden = !open; };
+    el.querySelector("[data-emote-open]")?.addEventListener("click", (e) => { e.stopPropagation(); setPicker(!pickerOpen); sfx.tap(); });
+    el.querySelector(".yz-card")?.addEventListener("click", (e) => { if (pickerOpen && !e.target.closest(".emote-picker, [data-emote-open]")) setPicker(false); });
+    picker?.querySelectorAll("[data-emote]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setPicker(false);
+      if (Date.now() - lastEmoteAt < 1000) return;  // gentle spam limit
       lastEmoteAt = Date.now();
       sendEmote(ctx.uid, b.dataset.emote);
     }));
