@@ -2,7 +2,7 @@
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
 import {
   CATS, CAT_IDS, esc, loadMeta, loadDaily, loadCats, rng, prepare, pickSet, points, TIME_LIMIT,
-  getSeen, markSeen, LETTERS, catPill, DIFF, preload, learnMore, localDate, prettyDate,
+  getSeen, markSeen, LETTERS, catPill, DIFF, preload, preloadQ, choiceBtn, learnMore, localDate, prettyDate,
 } from "./common.js";
 
 const app = document.getElementById("app");
@@ -273,14 +273,14 @@ async function nextQuestion() {
   const q = G.qs[G.i];
   G.phase = "load"; G.pick = null; G.gone = [];
   renderQ();
-  const ok = await preload(q.img);
+  const ok = await preloadQ(q);
   if (G.qs[G.i] !== q) return;
-  if (!ok && q.img) {
+  if (!ok) {
     // Picture didn't load: swap in a spare (or just drop it) so nobody gets an unanswerable question.
     if (G.spares.length) G.qs[G.i] = G.spares.shift(); else G.qs.splice(G.i, 1);
     return nextQuestion();
   }
-  preload(G.qs[G.i + 1]?.img); // warm the next one
+  preloadQ(G.qs[G.i + 1]); // warm the next one
   G.phase = "q";
   G.start = performance.now();
   if (G.mode === "daily") saveProgress(true);
@@ -367,8 +367,7 @@ function renderQ(gained) {
     let cls = "";
     if (reveal) cls = i === q.ans ? "right" : i === G.pick ? "wrong" : "dim";
     else if (G.gone.includes(i)) cls = "gone";
-    return `<button class="choice ${cls}" data-i="${i}" ${reveal || loading || G.gone.includes(i) ? "disabled" : ""}>
-      <span class="let">${q.choices.length === 2 ? (i ? "B" : "A") : LETTERS[i]}</span><span class="txt">${esc(c)}</span></button>`;
+    return choiceBtn(q, c, i, cls, reveal || loading || G.gone.includes(i));
   };
 
   let dock;
@@ -390,7 +389,7 @@ function renderQ(gained) {
   }
 
   el.innerHTML = `
-    <div class="screen tv ${reveal ? "revealed" : ""}">
+    <div class="screen tv ${reveal ? "revealed" : ""} ${q.ci && !loading ? "pics" : ""}">
       <div class="tv-top">
         ${dots}
         <div class="tv-score">⭐ ${fmt(G.score)}</div>
@@ -402,7 +401,7 @@ function renderQ(gained) {
         ${q.img ? `<div class="tv-img ${loading ? "loading" : ""}">${loading ? "" : `<img src="${esc(q.img)}" alt="">`}</div>` : ""}
         <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${loading && !q.img ? "" : esc(q.q)}</div>
       </div>
-      <div class="tv-choices n${q.choices.length}">${q.choices.map(choice).join("")}</div>
+      <div class="tv-choices n${q.choices.length}">${loading && q.ci ? "" : q.choices.map(choice).join("")}</div>
       <div class="tv-dock">${dock}</div>
     </div>`;
 

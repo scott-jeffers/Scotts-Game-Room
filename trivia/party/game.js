@@ -1,6 +1,6 @@
 import { startRoom } from "../../shared/room.js";
 import { sfx, toast, confetti, buzz } from "../../shared/fx.js";
-import { CATS, CAT_IDS, esc, loadCats, catPill, LETTERS, learnMore, preload, hash, initials } from "../common.js";
+import { CATS, CAT_IDS, esc, loadCats, catPill, learnMore, preloadQ, choiceBtn, hash, initials } from "../common.js";
 import { newState, normalize, current, answer, allIn, reveal, next, ranking, botMove, LIMIT, REVEAL_MS } from "./logic.js";
 
 const RULES = `<h2>🎉 How to play Trivia Party</h2>
@@ -25,6 +25,8 @@ let prev = null;                 // previous state, for sounds
 let qStart = { i: -1, t: 0 };    // when this browser first showed the current question
 let myPick = null;               // optimistic: what I just tapped
 let raf = 0;
+let latest = null;               // newest { el, ctx, s } — tap handler reads this, not stale closures
+let lastKey = null;              // skip redraws that wouldn't change anything on screen
 let runKey = null, runTimer = 0; // the runner's phase timer
 
 function schedule(key, ms, fn) {
@@ -51,8 +53,13 @@ startRoom({
   newState: (players, options) => newState(players, options, bank),
   botMove,
   botDelay: 2200,
-  render(el, ctx) {
+  render,
+});
+
+function render(el, ctx) {
     const s = normalize(structuredClone(ctx.state));
+    latest = { el, ctx, s };
+    bindTaps(el);
     const q = current(s);
     const me = ctx.uid;
     const playing = !ctx.spectator && s.order.includes(me);
@@ -74,9 +81,16 @@ startRoom({
       }
     }
     prev = s;
-    if (s.phase === "r" && s.qs[s.i + 1]) preload(s.qs[s.i + 1].img);
+    if (s.phase === "r" && s.qs[s.i + 1]) preloadQ(s.qs[s.i + 1]);
 
     drive(s, ctx, active);
+
+    // Only redraw when something visible changed. Redrawing on every update (bots answering, people
+    // coming online) used to replace the buttons mid-tap, so some taps never registered.
+    const key = [s.seq, s.phase, s.i, Object.keys(s.picks).sort().join(","), [...online].sort().join(","),
+      myPick, ctx.spectator, s.order.join(",")].join("|");
+    if (key === lastKey && el.querySelector(".tv, .podium")) return;
+    lastKey = key;
     cancelAnimationFrame(raf);
 
     if (s.phase === "end") return renderEnd(el, ctx, s);
@@ -91,10 +105,8 @@ startRoom({
       if (reveal) cls = i === q.ans ? "right pop" : i === (s.last[me] && s.last[me].c) ? "wrong" : "dim";
       else if (picked === i) cls = "picked";
       const who = reveal ? pickedBy(i) : [];
-      return `<button class="choice ${cls}" data-i="${i}" ${reveal || picked != null || !playing ? "disabled" : ""}>
-        <span class="let">${LETTERS[i]}</span><span class="txt">${esc(c)}</span>
-        ${who.length ? `<span class="picks">${who.slice(0, 5).map((u) => av(u, s.names[u])).join("")}${who.length > 5 ? `<span class="muted small">+${who.length - 5}</span>` : ""}</span>` : ""}
-      </button>`;
+      const extra = who.length ? `<span class="picks">${who.slice(0, 5).map((u) => av(u, s.names[u])).join("")}${who.length > 5 ? `<span class="muted small">+${who.length - 5}</span>` : ""}</span>` : "";
+      return choiceBtn(q, c, i, cls, reveal || picked != null || !playing, extra);
     };
 
     const waitingFor = s.order.filter((u) => active.has(u) && !s.picks[u] && !(u === me && myPick != null)).length;
@@ -120,7 +132,7 @@ startRoom({
     }
 
     el.innerHTML = `
-      <div class="screen tv ${reveal ? "revealed" : ""}">
+      <div class="screen tv ${reveal ? "revealed" : ""} ${q.ci ? "pics" : ""}">
         <div class="tv-top">
           <span class="fun">Question ${s.i + 1} <span class="muted">/ ${s.qs.length}</span></span>
           ${playing ? `<div class="tv-score">⭐ ${fmt(s.scores[me])}</div>` : ""}
@@ -136,13 +148,6 @@ startRoom({
         <div class="tv-dock party-dock">${dock}</div>
       </div>`;
 
-    el.querySelectorAll(".choice:not(:disabled)").forEach((b) => (b.onclick = () => {
-      const i = +b.dataset.i;
-      myPick = i; sfx.tap(); buzz(10);
-      const ms = performance.now() - qStart.t;
-      ctx.act((st) => answer(st, me, i, ms)).catch(console.error);
-      this.render(el, ctx);
-    }));
 
     // ---- live countdown
     if (!reveal) {
@@ -161,8 +166,46 @@ startRoom({
       };
       raf = requestAnimationFrame(frame);
     }
-  },
-});
+}
+
+// One listener on the game container, bound once. Answers on finger-down (no waiting for the tap to
+// finish), reads the newest state, and retries if the save doesn't go through.
+function bindTaps(el) {
+  if (el._triviaTaps) return;
+  el._triviaTaps = true;
+  const onTap = (e) => {
+    const b = e.target.closest(".choice[data-i]");
+    if (!b || !latest || (e.type === "pointerdown" && e.button > 0)) return;
+    const { ctx, s } = latest;
+    const me = ctx.uid;
+    if (ctx.spectator || !s.order.includes(me) || s.phase !== "q" || s.picks[me] || myPick != null) return;
+    const i = +b.dataset.i;
+    const qi = s.i;
+    const ms = performance.now() - qStart.t;
+    myPick = i; sfx.tap(); buzz(10);
+    render(latest.el, latest.ctx);
+    send(ctx, me, qi, i, ms, 0);
+  };
+  el.addEventListener("pointerdown", onTap);
+  el.addEventListener("click", onTap); // keyboard / assistive tech
+}
+
+async function send(ctx, me, qi, i, ms, attempt) {
+  let ok = false;
+  try {
+    const res = await ctx.act((st) => (st.i === qi ? answer(st, me, i, ms) : undefined));
+    const cur = res && res.snapshot ? res.snapshot.val() : null;
+    ok = (res && res.committed) || !!(cur && cur.picks && cur.picks[me]) || !!(cur && (cur.i !== qi || cur.phase !== "q"));
+  } catch (e) { console.warn("answer not saved", e); }
+  if (ok) return;
+  if (attempt < 2) return setTimeout(() => send(ctx, me, qi, i, ms, attempt + 1), 300 * (attempt + 1));
+  // Still not saved and the question is still open: let the player tap again.
+  if (latest && latest.s.i === qi && latest.s.phase === "q" && myPick === i) {
+    myPick = null; lastKey = null;
+    toast("That didn't go through — tap again", "pink");
+    render(latest.el, latest.ctx);
+  }
+}
 
 // One browser moves the game along: the host if online, otherwise the first online human.
 function drive(s, ctx, active) {
