@@ -491,3 +491,57 @@ button.pdc.wild { cursor: pointer; }
 .fmeta { white-space: nowrap; gap: 3px; }
 .mbank .billrow { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px); mask-image: linear-gradient(90deg, transparent, #000 18px); }
 @media (max-height: 600px) { .tcenter { padding: .25rem .5rem; } .cdeck span, .cempty, .dc.mini { transform: scale(.85); } }
+
+/* ---------- philly deal: live felt ---------- */
+.feltplay { flex-direction: column; align-items: stretch; gap: .25rem; padding: .4rem .5rem .45rem; }
+.fl-top { font-family: var(--fun); font-weight: 600; color: #fff; font-size: clamp(.86rem, 2.1dvh, 1rem); line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-row { display: flex; align-items: flex-end; gap: .5rem; height: 92px; }
+.fl-row .cdeck { align-self: center; }
+.feedrow { flex: 1; min-width: 0; height: 100%; display: flex; justify-content: flex-end; align-items: flex-end; gap: .35rem; overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px); mask-image: linear-gradient(90deg, transparent, #000 22px); }
+.fl-empty { align-self: center; margin-right: auto; padding-left: 26px; font-size: .75rem; color: #ffffff60; font-style: italic; }
+.fi { flex: none; width: 66px; max-width: 66px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.fi .fstack { height: 64px; display: flex; align-items: flex-end; justify-content: center; }
+.fi .dc { --cw: 44px; width: 44px; height: 62px; border-radius: 6px; box-shadow: 0 3px 8px #0008; }
+.fi .dc .t { display: none; }
+.fi .dc .v { font-size: 9px; }
+.fi .dc .e { bottom: 16%; font-size: 19px; }
+.fi .dc .e .two { font-size: 13px; }
+.fi.multi .dc { --cw: 36px; width: 36px; height: 50px; }
+.fi.multi .dc .e { font-size: 15px; }
+.fi .dc + .dc { margin-left: -22px; }
+.fi:not(.multi) .dc { transform: rotate(calc((var(--r, 0) - .5) * 6deg)); }
+.fi:nth-child(odd) .dc { --r: .1; }
+.fi:nth-child(even) .dc { --r: .9; }
+.fback { display: block; width: 30px; height: 42px; border-radius: 4px; border: 1.5px solid #fff; flex: none; box-shadow: 0 2px 5px #0007;
+  background: repeating-linear-gradient(45deg, #e0457b, #e0457b 3px, #a92b5a 3px, #a92b5a 6px); }
+.fback + .fback { margin-left: -20px; }
+.fbadge { font-size: 30px; line-height: 1; filter: drop-shadow(0 2px 4px #0008); }
+.fcap { font-size: .6rem; color: #fff; text-align: center; line-height: 1.15; max-width: 68px; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-shadow: 0 1px 2px #0009; }
+.fcap b { color: var(--accent); }
+.pcdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pc); margin-right: 3px; vertical-align: 1px; }
+.fi:last-child .fstack { filter: drop-shadow(0 0 8px #ffffff40); }
+.fi.in { animation: fiin .6s cubic-bezier(.2, .9, .3, 1.15) both; animation-delay: var(--dl); }
+.fromme { --from: 150px; }
+.fromopp { --from: -130px; }
+@keyframes fiin { from { transform: translateY(var(--from)) scale(1.6) rotate(-14deg); opacity: 0; } 60% { opacity: 1; } }
+.fi.out { animation: fiout .5s ease-in forwards; }
+@keyframes fiout { to { opacity: 0; transform: translate(-30px, -10px) scale(.6); max-width: 0; width: 0; margin: 0; } }
+@media (max-height: 600px) { .fl-row { height: 78px; } .fi .dc { --cw: 38px; width: 38px; height: 53px; } .fi .fstack { height: 55px; } }
+.piles { min-height: 50px; }
+.table-opps.n3 .piles, .table-opps.n4 .piles { min-height: 42px; }
+.pd.crowd .fl-row { height: 74px; }
+.pd.crowd .fi .dc { --cw: 36px; width: 36px; height: 50px; }
+.pd.crowd .fi .fstack { height: 52px; }
+.pd.crowd .fi .dc .e { font-size: 15px; }
+.pd.crowd .feltplay { padding-top: .3rem; padding-bottom: .3rem; }
+.myfan.micro { gap: .35rem .25rem; }
+.myfan.micro .fset { width: 50px; }
+.myfan.micro .pdc { height: 30px; }
+.myfan.micro .pdc + .pdc { margin-top: -19px; }
+.myfan.micro .pdc .fb { height: 11px; font-size: .44rem; padding: 1px 3px 0; }
+.myfan.micro .pdc .fe { font-size: .55rem; bottom: 1px; }
+.myfan.micro .fmeta { font-size: .5rem; }
+.myfan.micro .pdots i { width: 4px; height: 4px; }

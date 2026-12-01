@@ -82,11 +82,12 @@ export function newState(players, options = {}, rng = Math.random) {
     order, names: Object.fromEntries(players.map((p) => [p.uid, p.name])),
     deck, discard: [],
     hands: {}, bank: {}, sets: {},
-    turn: 0, playsLeft: 3, pending: null, winner: null, finished: false, log: null, seq: 0,
+    turn: 0, playsLeft: 3, pending: null, winner: null, finished: false, log: null, seq: 0, feed: [],
   };
   for (const u of order) { s.hands[u] = []; s.bank[u] = []; s.sets[u] = []; }
   for (let i = 0; i < 5; i++) for (const u of order) s.hands[u].push(s.deck.pop());
   draw(s, order[0], 2);
+  feed(s, { as: "draw", u: order[0], k: 2 });
   return s;
 }
 
@@ -102,6 +103,7 @@ export function normalize(s) {
   s.pending = s.pending ? { ...s.pending, targets: s.pending.targets || [] } : null;
   s.winner = s.winner || null;
   s.log = s.log || null;
+  s.feed = (s.feed || []).map((f) => ({ ...f, ids: f.ids || [] }));
   return s;
 }
 
@@ -115,6 +117,8 @@ function draw(s, u, k) {
   }
 }
 const fromHand = (s, u, id) => { const h = s.hands[u]; const i = h.indexOf(id); if (i < 0) return false; h.splice(i, 1); return true; };
+/** The turn feed: what's been played this turn, shown on the felt. */
+const feed = (s, item) => { s.feed = s.feed || []; s.seq = (s.seq || 0) + 1; s.feed.push({ ...item, n: s.seq }); if (s.feed.length > 12) s.feed.shift(); };
 const log = (s, u, text, fx) => { s.log = { uid: u, text, fx: fx || null, n: (s.seq = (s.seq || 0) + 1) }; };
 
 function addProperty(s, u, id, color) {
@@ -190,6 +194,7 @@ export function play(s, u, id, opt = {}) {
     if (c.kind !== "money" && c.kind !== "action" && c.kind !== "rent") return undefined;
     fromHand(s, u, id); s.bank[u].push(id); s.playsLeft--;
     log(s, u, `banked $${c.value}M`);
+    feed(s, { as: "bank", u, id });
     return s;
   }
   if (opt.as === "prop") {
@@ -198,12 +203,13 @@ export function play(s, u, id, opt = {}) {
     else return undefined;
     s.playsLeft--;
     log(s, u, `added ${c.kind === "prop" ? c.name : "a wild"} to ${COLORS[c.color || opt.color].name}`);
+    feed(s, { as: "prop", u, id, color: c.color || opt.color });
     checkWin(s);
     return s;
   }
   if (opt.as !== "action" || !actionPlayable(s, u, id)) return undefined;
   const others_ = others(s, u);
-  const spend = () => { fromHand(s, u, id); s.discard.push(id); s.playsLeft--; };
+  const spend = (extra = {}) => { fromHand(s, u, id); s.discard.push(id); s.playsLeft--; feed(s, { as: "action", u, id, ...extra }); };
 
   if (c.kind === "rent") {
     const color = opt.color;
@@ -213,41 +219,41 @@ export function play(s, u, id, opt = {}) {
     let amount = bestRent(s, u, color) * 2 ** doubles.length;
     let targets = others_;
     if (c.wild) { if (!others_.includes(opt.target)) return undefined; targets = [opt.target]; }
-    spend();
-    doubles.forEach((d) => { fromHand(s, u, d); s.discard.push(d); s.playsLeft--; });
+    spend({ color, amount, target: c.wild ? opt.target : null });
+    doubles.forEach((d) => { fromHand(s, u, d); s.discard.push(d); s.playsLeft--; feed(s, { as: "action", u, id: d, amount }); });
     log(s, u, `charged ${COLORS[color].name} rent: $${amount}M${doubles.length ? " (doubled!)" : ""}`, "rent");
     return startPending(s, { kind: "rent", actor: u, amount, targets, card: id });
   }
   switch (c.action) {
-    case "passgo": spend(); draw(s, u, 2); log(s, u, "made a Wawa Run 🥤 (+2 cards)", "passgo"); return s;
+    case "passgo": spend(); draw(s, u, 2); feed(s, { as: "draw", u, k: 2 }); log(s, u, "made a Wawa Run 🥤 (+2 cards)", "passgo"); return s;
     case "birthday": spend(); log(s, u, "is throwing a Block Party 🎉 — everyone pays $2M", "birthday");
       return startPending(s, { kind: "birthday", actor: u, amount: 2, targets: others_ });
-    case "debt": if (!others_.includes(opt.target)) return undefined; spend();
+    case "debt": if (!others_.includes(opt.target)) return undefined; spend({ target: opt.target });
       log(s, u, `wrote ${s.names[opt.target]} a Parking Ticket 🎫 ($5M)`, "debt");
       return startPending(s, { kind: "debt", actor: u, amount: 5, targets: [opt.target] });
     case "house": case "hotel": {
       const i = opt.targetSet;
       if (!buildTargets(s, u, c.action).includes(i)) return undefined;
-      spend(); s.discard.pop(); s.sets[u][i][c.action] = id; // building stays on the set
+      spend({ color: s.sets[u][i].color }); s.discard.pop(); s.sets[u][i][c.action] = id; // building stays on the set
       log(s, u, `built a ${c.name} on ${COLORS[s.sets[u][i].color].name}`, "build");
       return s;
     }
     case "sly": {
       const t = opt.target;
       if (!others_.includes(t) || !canSteal(s, t, opt.targetCard)) return undefined;
-      spend(); log(s, u, `sent the PPA Tow Truck 🚔 after ${s.names[t]}'s ${CARDS[opt.targetCard].name === "Wild" || CARDS[opt.targetCard].any ? "wild" : CARDS[opt.targetCard].name}`, "sly");
+      spend({ target: t }); log(s, u, `sent the PPA Tow Truck 🚔 after ${s.names[t]}'s ${CARDS[opt.targetCard].name === "Wild" || CARDS[opt.targetCard].any ? "wild" : CARDS[opt.targetCard].name}`, "sly");
       return startPending(s, { kind: "sly", actor: u, targets: [t], targetCard: opt.targetCard });
     }
     case "forced": {
       const t = opt.target;
       if (!others_.includes(t) || !canSteal(s, t, opt.targetCard) || !canSteal(s, u, opt.myCard)) return undefined;
-      spend(); log(s, u, `wants a Rowhome Swap 🔁 with ${s.names[t]}`, "forced");
+      spend({ target: t }); log(s, u, `wants a Rowhome Swap 🔁 with ${s.names[t]}`, "forced");
       return startPending(s, { kind: "forced", actor: u, targets: [t], targetCard: opt.targetCard, myCard: opt.myCard });
     }
     case "dealbreaker": {
       const t = opt.target, st = others_.includes(t) && s.sets[t][opt.targetSet];
       if (!st || !isFull(st)) return undefined;
-      spend(); log(s, u, `pulled an Eagles Parade Heist 🦅 on ${s.names[t]}'s ${COLORS[st.color].name}!`, "dealbreaker");
+      spend({ target: t, color: st.color }); log(s, u, `pulled an Eagles Parade Heist 🦅 on ${s.names[t]}'s ${COLORS[st.color].name}!`, "dealbreaker");
       return startPending(s, { kind: "dealbreaker", actor: u, targets: [t], color: st.color, firstCard: st.cards[0] });
     }
   }
@@ -278,7 +284,10 @@ export function endTurn(s, u, discards = []) {
   s.turn = (s.turn + 1) % s.order.length;
   s.playsLeft = 3;
   const nx = current(s);
-  draw(s, nx, s.hands[nx].length ? 2 : 5);
+  const k = s.hands[nx].length ? 2 : 5;
+  draw(s, nx, k);
+  s.feed = [];
+  feed(s, { as: "draw", u: nx, k });
   log(s, nx, "is up");
   return s;
 }
@@ -305,12 +314,14 @@ function applyToTarget(s) {
   if (p.kind === "sly" && canSteal(s, t, p.targetCard)) {
     const col = colorOfCard(s, t, p.targetCard);
     removeFromSets(s, t, p.targetCard); addProperty(s, a, p.targetCard, col);
+    feed(s, { as: "steal", u: a, from: t, ids: [p.targetCard], kind: "sly" });
     log(s, a, `towed ${CARDS[p.targetCard].kind === "prop" ? CARDS[p.targetCard].name : "a wild"} from ${s.names[t]} 🚔`, "stolen");
   }
   if (p.kind === "forced" && canSteal(s, t, p.targetCard) && canSteal(s, a, p.myCard)) {
     const c1 = colorOfCard(s, t, p.targetCard), c2 = colorOfCard(s, a, p.myCard);
     removeFromSets(s, t, p.targetCard); removeFromSets(s, a, p.myCard);
     addProperty(s, a, p.targetCard, c1); addProperty(s, t, p.myCard, c2);
+    feed(s, { as: "steal", u: a, from: t, ids: [p.targetCard, p.myCard], kind: "forced" });
     log(s, a, `swapped rowhomes with ${s.names[t]} 🔁`, "stolen");
   }
   if (p.kind === "dealbreaker") {
@@ -318,6 +329,7 @@ function applyToTarget(s) {
     if (i >= 0 && isFull(s.sets[t][i])) {
       const [st] = s.sets[t].splice(i, 1);
       s.sets[a].push(st);
+      feed(s, { as: "steal", u: a, from: t, ids: st.cards.slice(), kind: "heist", color: st.color });
       log(s, a, `stole ${s.names[t]}'s ${COLORS[st.color].name} set! 🦅`, "heist");
     }
   }
@@ -334,13 +346,13 @@ function advance(s) {
     if (p.stage === "respond") {
       const r = responder(s);
       if (hasJSN(s, r)) return; // wait for a decision
-      if (p.jsn % 2 === 0) applyToTarget(s); else nextTarget(s);
+      if (p.jsn % 2 === 0) applyToTarget(s); else { feed(s, { as: "blocked", u: t }); nextTarget(s); }
       continue;
     }
     if (p.stage === "pay") {
       const all = assets(s, t);
       const total = all.reduce((a, x) => a + x.value, 0);
-      if (total === 0) { nextTarget(s); continue; }
+      if (total === 0) { feed(s, { as: "broke", u: t }); nextTarget(s); continue; }
       if (total <= p.amount) { transfer(s, t, p.actor, all.map((x) => x.id)); nextTarget(s); continue; }
       return; // wait for the payer to choose
     }
@@ -359,6 +371,7 @@ function transfer(s, from, to, ids) {
     else { removeFromSets(s, from, id); s.bank[to].push(id); }
   }
   log(s, from, `paid ${s.names[to]} $${total}M`, "paid");
+  feed(s, { as: "pay", u: from, to, ids: ids.slice(), total });
 }
 
 /** Responder decides: play a Yo, Nah! (true) or let it go (false). */
@@ -371,8 +384,9 @@ export function respond(s, u, useJSN) {
     if (!j) return undefined;
     fromHand(s, u, j); s.discard.push(j);
     p.jsn++;
+    feed(s, { as: "jsn", u, id: j });
     log(s, u, "said Yo, Nah! ✋", "jsn");
-  } else if (p.jsn % 2 === 0) applyToTarget(s); else nextTarget(s);
+  } else if (p.jsn % 2 === 0) applyToTarget(s); else { feed(s, { as: "blocked", u: target(s) }); nextTarget(s); }
   advance(s);
   return s;
 }

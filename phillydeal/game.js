@@ -25,7 +25,8 @@ const RULES = `<h2>🔔 How to play Philly Deal</h2>
 let ui = { sheet: null, picks: [], dbl: false };
 let busy = false;
 let prev = null;
-let prevTop;
+let seenFeed = null;     // feed item numbers already shown (so only new ones animate)
+let sweep = [];          // last turn's items, swept off the felt when a new turn starts
 
 const cardBand = (c, color) => {
   if (c.kind === "prop") return COLORS[c.color].hex;
@@ -98,9 +99,10 @@ startRoom({
   rules: RULES,
   newState,
   botMove,
-  botDelay: 1000,
+  botDelay: 1300,
   render(el, ctx) {
     const s = normalize(structuredClone(ctx.state));
+    const before = prev;
     const me = ctx.uid;
     const playing = s.order.includes(me);
     const cur = current(s);
@@ -190,9 +192,56 @@ startRoom({
         </div>
         <div class="piles">${s.sets[u].map((st) => pile(st, fresh)).join("") || `<span class="none">no properties yet</span>`}</div>
       </div>`).join("");
-    const top = s.discard[s.discard.length - 1];
-    const topFresh = prevTop !== undefined && top !== prevTop;
-    prevTop = top;
+    // ---- the felt: this turn's plays, animated in order
+    const feedNow = s.feed || [];
+    const firstLoad = seenFeed === null;
+    if (firstLoad) seenFeed = new Set(feedNow.map((f) => f.n));
+    if (before && before.feed && before.feed.length && before.turn !== s.turn) { sweep = before.feed.slice(-4); setTimeout(() => { sweep = []; }, 600); }
+    else if (before && before !== s && before.turn === s.turn && JSON.stringify(before.feed) !== JSON.stringify(s.feed)) sweep = [];
+    let delay = 0;
+    const newOnes = feedNow.filter((f) => !seenFeed.has(f.n));
+    newOnes.forEach((f, k) => { setTimeout(() => (f.as === "pay" || f.as === "steal" ? sfx.score() : sfx.card()), k * 380); });
+    const cap = (f) => {
+      const who = short(f.u), c = f.id ? CARDS[f.id] : null;
+      switch (f.as) {
+        case "draw": return `${who} drew ${f.k}`;
+        case "bank": return `${who} banked`;
+        case "prop": return `${EMO[f.color]} ${esc(COLORS[f.color].name)}`;
+        case "jsn": return `${who}: Yo, Nah!`;
+        case "pay": return `${who} → ${short(f.to)} <b>$${f.total}M</b>`;
+        case "steal": return f.kind === "heist" ? `🦅 took ${short(f.from)}'s set` : f.kind === "forced" ? `🔁 swapped w/ ${short(f.from)}` : `🚔 towed from ${short(f.from)}`;
+        case "blocked": return `${who} blocked it ✋`;
+        case "broke": return `${who} had $0`;
+        case "action": {
+          if (c.kind === "rent") return `<b>$${f.amount}M</b> ${f.target ? `→ ${short(f.target)}` : "from all"}`;
+          const a = c.action;
+          if (a === "double") return "×2 rent!";
+          if (a === "passgo") return "+2 cards";
+          if (a === "birthday") return "everyone $2M";
+          if (a === "house" || a === "hotel") return `on ${esc(COLORS[f.color].name)}`;
+          return f.target ? `→ ${short(f.target)}` : esc(c.name);
+        }
+      }
+      return "";
+    };
+    const stackOfCards = (f) => {
+      if (f.as === "draw") return Array.from({ length: Math.min(f.k, 3) }, () => `<i class="fback"></i>`).join("");
+      if (f.as === "blocked") return `<span class="fbadge">🚫</span>`;
+      if (f.as === "broke") return `<span class="fbadge">🪹</span>`;
+      const ids = f.ids && f.ids.length ? f.ids.slice(0, 4) : [f.id];
+      return ids.map((id) => cardHtml(id, "", "disabled")).join("");
+    };
+    const item = (f, cls, dl) => `<div class="fi ${cls} ${f.u === me ? "fromme" : "fromopp"} ${f.ids && f.ids.length > 1 ? "multi" : ""}"
+        style="--pc:${SEAT[seat(f.u) % SEAT.length]};--dl:${dl}s">
+        <div class="fstack">${stackOfCards(f)}</div>
+        <div class="fcap"><i class="pcdot"></i>${cap(f)}</div></div>`;
+    const feedHtml = sweep.map((f) => item(f, "out", 0)).join("") +
+      feedNow.slice(-5).map((f) => {
+        const isNew = !seenFeed.has(f.n);
+        const html = item(f, isNew ? "in" : "", isNew ? (delay++) * 0.38 : 0);
+        return html;
+      }).join("");
+    newOnes.forEach((f) => seenFeed.add(f.n));
 
     // ---- hand
     const hand = playing ? [...s.hands[me]].sort((a, b) => kindRank(CARDS[a]) - kindRank(CARDS[b]) || CARDS[b].value - CARDS[a].value) : [];
@@ -204,12 +253,14 @@ startRoom({
     if (s.finished && !ctx.spectator) buttons.push(`<button id="again" class="primary">Play again</button><button id="lobby">Lobby</button>`);
 
     el.innerHTML = `
-      <div class="screen pd">
+      <div class="screen pd ${oppList.length >= 3 ? "crowd" : ""}">
         <div class="table-opps n${oppList.length}">${opps}</div>
-        <div class="tcenter">
-          <div class="cdeck"><span>${s.deck.length}</span></div>
-          <div class="cdisc">${top ? cardHtml(top, `mini ${topFresh ? "toss" : ""}`, "disabled") : `<div class="cempty">discard</div>`}</div>
-          <div class="ctext"><b>${status}</b><small>${sub}</small></div>
+        <div class="tcenter feltplay">
+          <div class="fl-top">${status}</div>
+          <div class="fl-row">
+            <div class="cdeck"><span>${s.deck.length}</span></div>
+            <div class="feedrow">${feedHtml || `<span class="fl-empty">Cards played this turn land here</span>`}</div>
+          </div>
         </div>
         ${playing ? `<div class="myarea ${cur === me && !s.finished ? "turn" : ""} ${s.winner === me ? "won" : ""}" style="--pc:${SEAT[seat(me) % SEAT.length]}">
           <div class="mh">
@@ -226,7 +277,7 @@ startRoom({
 
     // shrink my sets until they fit without scrolling
     const ts = el.querySelector(".myarea .myfan");
-    if (ts) for (const cls of ["compact", "tiny"]) { if (ts.scrollHeight <= ts.clientHeight + 1) break; ts.classList.add(cls); }
+    if (ts) for (const cls of ["compact", "tiny", "micro"]) { if (ts.scrollHeight <= ts.clientHeight + 1) break; ts.classList.add(cls); }
 
     // fan the hand
     const handEl = el.querySelector(".hand");
