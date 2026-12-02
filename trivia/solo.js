@@ -526,7 +526,7 @@ function showDailyResult(date, res, stats) {
 }
 
 async function shareDaily(date, res) {
-  const text = `🧠 Scott's Trivia · ${prettyDate(date)}\n${gridEmoji(res.grid)} ${res.correct}/10\n⭐ ${fmt(res.score)} pts`;
+  const text = `🧠 Nightly Table Trivia · ${prettyDate(date)}\n${gridEmoji(res.grid)} ${res.correct}/10\n⭐ ${fmt(res.score)} pts`;
   const url = new URL("./", location.href).href;
   try {
     if (navigator.share) await navigator.share({ text, url });

@@ -5,7 +5,7 @@ import {
   rematchPlayers, problem, MAX_LEN,
 } from "./logic.js";
 
-const RULES = `<h2>🧠 How to play Mind Meld</h2>
+const RULES = `<h2>🔮 How to play Mind Meld</h2>
 <p class="muted">A team game — you win together by thinking the same thing.</p>
 <ul>
   <li>Everyone secretly <b>types a word</b> and locks it in. When all words are in, they're revealed at once.</li>
@@ -30,7 +30,7 @@ let busy = false;
 startRoom({
   id: "mindmeld",
   title: "Mind Meld",
-  emoji: "🧠",
+  emoji: "🔮",
   version: "1.0",
   minPlayers: 2,
   maxPlayers: 6,
@@ -63,7 +63,7 @@ startRoom({
       }
       if (s.finished && !prev.finished) {
         setTimeout(() => {
-          if (s.won) { toast(`🧠 MIND MELD!`, "gold"); confetti(240); sfx.win(); buzz([30, 50, 30, 50, 60]); }
+          if (s.won) { toast(`🔮 MIND MELD!`, "gold"); confetti(240); sfx.win(); buzz([30, 50, 30, 50, 60]); }
           else { toast("Next time! 💭", "pink"); sfx.lose(); }
         }, 250);
       }
@@ -113,7 +113,7 @@ startRoom({
     if (s.finished) {
       const st = s.stats;
       result = s.won
-        ? `<div class="mm-result win"><div class="big">🧠 Melded in ${s.round} round${s.round > 1 ? "s" : ""}!</div>
+        ? `<div class="mm-result win"><div class="big">🔮 Melded in ${s.round} round${s.round > 1 ? "s" : ""}!</div>
              <div class="word">${esc(s.meldWord)}</div>
              <small>${s.how === "close" ? "Close enough — you both agreed 🤝" : rating(s.round)}</small></div>`
         : `<div class="mm-result"><div class="big">💭 Gave up after ${s.round - 1} round${s.round === 2 ? "" : "s"}</div>
