@@ -1,0 +1,63 @@
+/* ---------- Mind Meld ---------- */
+.mm { gap: .45rem; }
+.mm-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .45rem; }
+
+.mm-chips { flex: none; display: flex; align-items: center; justify-content: center; gap: .35rem; flex-wrap: wrap; }
+.mm-chip { display: flex; flex-direction: column; align-items: center; padding: .3rem .8rem; border-radius: 14px; line-height: 1.15;
+  background: var(--panel); border: 2px solid var(--line); min-width: 6rem; transition: border-color .25s, box-shadow .25s; }
+.mm-chip b { font-family: var(--fun); font-weight: 600; max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-chip small { color: var(--muted); font-size: .7rem; }
+.mm-chip.in { border-color: var(--good); box-shadow: 0 0 14px #4fe39a55; }
+.mm-chip.in small { color: var(--good); }
+.mm-chip.offline b::after { content: " (offline)"; color: var(--muted); font-weight: 400; font-size: .75em; }
+.mm-plus { color: var(--accent-2); font-family: var(--fun); font-size: 1.2rem; }
+
+.mm-target { flex: none; text-align: center; font-family: var(--fun); font-size: clamp(1.25rem, 4dvh, 1.8rem); line-height: 1.25;
+  padding: .55rem .5rem; border-radius: var(--radius);
+  background: linear-gradient(135deg, #7c3aed44, #ff6b9a33); border: 1px solid #ffffff1f; }
+.mm-target .muted { display: block; font-family: system-ui, sans-serif; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+.mm-target b { font-weight: 600; word-break: break-word; }
+.mm-link { color: var(--accent-2); margin: 0 .4rem; font-family: var(--fun); }
+
+.mm-hist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: .3rem; padding: .1rem;
+  -webkit-overflow-scrolling: touch; }
+.mm-empty { margin: auto; font-size: .9rem; }
+.mm-row { display: flex; align-items: center; gap: .45rem; padding: .35rem .5rem; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--line); }
+.mm-row.seed { background: transparent; border-style: dashed; }
+.mm-n { flex: none; width: 2.6rem; font-size: .72rem; color: var(--muted); font-weight: 600; }
+.mm-words { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: .15rem; }
+.mm-word { display: inline-flex; flex-direction: column; font-family: var(--fun); font-size: 1.05rem; line-height: 1.1; word-break: break-word; }
+.mm-word small { font-family: system-ui, sans-serif; font-size: .62rem; color: var(--muted); }
+.mm-word.seed { color: var(--accent); }
+.mm-votes { flex: none; font-size: .72rem; color: var(--good); }
+.mm-row.flash { animation: mmflash .9s ease-out; }
+@keyframes mmflash { from { transform: scale(1.04); border-color: var(--accent); box-shadow: 0 0 18px #ffc14566; } }
+.mm-row.meld { border-color: var(--accent); box-shadow: 0 0 20px #ffc14566; background: linear-gradient(135deg, #ffc14522, #ff6b9a22); }
+
+.mm-result { flex: none; text-align: center; padding: .7rem; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.mm-result.win { border-color: var(--accent); background: linear-gradient(135deg, #ffc14533, #ff6b9a33); animation: mmpop .5s cubic-bezier(.3, 1.6, .5, 1); }
+.mm-result .big { font-family: var(--fun); font-size: 1.35rem; font-weight: 600; }
+.mm-result .word { font-family: var(--fun); font-size: 2rem; color: var(--accent); margin: .1rem 0; word-break: break-word; }
+.mm-result small { color: var(--muted); }
+@keyframes mmpop { from { transform: scale(.7); opacity: 0; } }
+.mm-stats { flex: none; display: flex; justify-content: center; gap: 1rem; font-size: .8rem; color: var(--muted); }
+.mm-stats b { color: var(--text); font-family: var(--fun); font-size: 1rem; }
+
+.mm-mini { min-height: 0; flex-wrap: wrap; }
+.mm-mini:empty { display: none; }
+.mm-mini button.on { border-color: var(--good); color: var(--good); }
+.mm-mini button.armed { border-color: var(--bad); color: var(--bad); }
+
+.mm-input { flex: none; }
+.mm-form { display: flex; gap: .45rem; }
+.mm-form input { margin: 0; font-size: 18px; font-family: var(--fun); padding: .75em .9em; }
+.mm-form button { flex: none; padding: .6em 1.2em; }
+.mm-locked { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .55rem .8rem;
+  border-radius: 12px; background: var(--panel); border: 1px solid var(--good); color: var(--good); font-family: var(--fun); }
+.mm-locked button { color: var(--text); }
+
+.mm .statusbar.nudge { animation: mmshake .4s; }
+@keyframes mmshake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+
+@media (prefers-reduced-motion: reduce) { .mm-row.flash, .mm-result.win { animation: none; } }
