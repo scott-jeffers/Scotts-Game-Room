@@ -34,6 +34,15 @@ const ART = {
   syndicate:     { bg: "#1f1f1f", skin: "#c98d63", hat: "fedora", acc: "tie",      glyph: "3", coat: "#2a2a2a", trio: true },
   conductor:     { bg: "#5a2a1f", skin: "#e8b48a", hat: "cap",    acc: "bow",      glyph: "♪", coat: "#8a1f2a" },
   royals:        { bg: "#6a5016", skin: "#f0c09a", hat: "crown",  acc: "none",     glyph: "♚", coat: "#a8261f" },
+  purist:        { bg: "#e4dccb", skin: "#e8b48a", hat: "none",   acc: "glasses",  glyph: "✓", coat: "#f4efe2" },
+  matchmaker:    { bg: "#7a2f5a", skin: "#f3cba6", hat: "beret",  acc: "pearls",   glyph: "♥", coat: "#c84a7a" },
+  heiress:       { bg: "#3a1f4a", skin: "#f3cba6", hat: "tiara",  acc: "pearls",   glyph: "♦", coat: "#e9e4d4" },
+  bookie:        { bg: "#3a4a2a", skin: "#c98d63", hat: "bowler", acc: "cigar",    glyph: "2", coat: "#6b7a3a" },
+  godfather:     { bg: "#14110f", skin: "#d9c3b0", hat: "fedora", acc: "bow",      glyph: "♛", coat: "#1b1b1f", broad: true },
+  marathoner:    { bg: "#1f6b4f", skin: "#8a5a3c", hat: "visor",  acc: "none",     glyph: "→", coat: "#2fae74" },
+  climber:       { bg: "#3a5a7a", skin: "#e2a77d", hat: "beanie", acc: "shades",   glyph: "▲", coat: "#d1572a" },
+  courtier:      { bg: "#5a3a12", skin: "#f0c09a", hat: "beret",  acc: "scarf",    glyph: "Q", coat: "#2a5a8a" },
+  tycoon:        { bg: "#123a2b", skin: "#e8b48a", hat: "top",    acc: "cigar",    glyph: "$", coat: "#1b1b22", broad: true },
 };
 const FALLBACK = { bg: "#2f6d57", skin: "#e8b48a", hat: "none", acc: "none", glyph: "?", coat: "#333" };
 
@@ -140,5 +149,6 @@ export function chipSVG(fill, label = "", ring = "#f4efe2") {
     ${label ? `<text x="20" y="24.5" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="900" font-size="12" fill="${ring}">${label}</text>` : ""}</svg>`;
 }
 
+export const FAM_ABBR = { pairs: "PR", sets: "SET", straights: "STR", flushes: "FL", high: "HC" };
 export const HAND_ABBR = { high: "HC", pair: "PR", twopair: "2P", trips: "3K", straight: "ST", flush: "FL", full: "FH", quads: "4K", sflush: "SF", five: "5K" };
 export const TRICK_GLYPH = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠", copy: "⧉", burn: "✂", rankup: "↑", gold: "$", glass: "◇", steel: "▣", lucky: "☘", wild: "✱", stone: "◼" };

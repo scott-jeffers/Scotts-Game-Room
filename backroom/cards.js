@@ -1,6 +1,6 @@
 // Back Room — drawing playing cards, Characters and items as HTML.
-import { SUIT_SYM, rankLabel, CHARACTERS, ITEMS, RARITY, HANDS, UPGRADES, charStat, sellPrice, charKind } from "./logic.js";
-import { portrait, court, chipSVG, HAND_ABBR, TRICK_GLYPH, artBg } from "./art.js";
+import { SUIT_SYM, rankLabel, CHARACTERS, ITEMS, RARITY, HANDS, UPGRADES, charStat, sellPrice, charKind, EDITIONS, FAMILIES } from "./logic.js";
+import { portrait, court, chipSVG, HAND_ABBR, FAM_ABBR, TRICK_GLYPH, artBg } from "./art.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -44,11 +44,12 @@ export function charTile(run, ch, i) {
   const st = (charStat(run, ch) || shortEffect(d.desc)).replace(/ (mult|chips)$/, "");
   const nm = shortName(d.name);
   const full = charStat(run, ch) || shortEffect(d.desc);
-  const kind = charKind(ch.id);
+  const kind = charKind(ch);
   const shown = st.replace(/^x/i, "×");
-  return `<div class="ch r-${d.rarity} k-${kind === "x" ? "x" : kind === "+" ? "add" : "card"}" data-ch="${i}" role="button" tabindex="0" aria-label="${esc(d.name)}: ${esc(d.desc)}">
+  return `<div class="ch r-${d.rarity} k-${kind === "x" ? "x" : kind === "+" ? "add" : "card"}${ch.ed ? ` ed-${ch.ed}` : ""}" data-ch="${i}" role="button" tabindex="0" aria-label="${esc(d.name)}: ${esc(d.desc)}">
     <div class="art">${portrait(ch.id)}</div>
     ${st ? `<div class="eff ${effKind(full)}">${esc(shown)}</div>` : ""}
+    ${ch.ed ? `<div class="edtag">${EDITIONS[ch.ed].name}</div>` : ""}
     <div class="plate${nm.length > 10 ? " long" : ""}">${esc(nm)}</div></div>`;
 }
 const effKind = (t) => (/^x/i.test(t) ? "x" : /chips/.test(t) ? "c" : /\$/.test(t) ? "d" : /mult/.test(t) ? "m" : "o");
@@ -60,21 +61,22 @@ export function shortEffect(desc) {
 }
 
 /** A big card for picks, offers and detail sheets. */
-export function bigChar(id, extra = "", run = null, ch = null) {
+export function bigChar(id, extra = "", run = null, ch = null, ed = null) {
   const d = CHARACTERS[id];
   const st = run && ch ? charStat(run, ch) : "";
-  return `<div class="bigch r-${d.rarity} ${extra}">
+  ed = ed || (ch && ch.ed) || null;
+  return `<div class="bigch r-${d.rarity} ${ed ? `ed-${ed}` : ""} ${extra}">
     <div class="art framed" style="--pbg:${artBg(id)}">${portrait(id)}</div>
     <div class="body">
       <div class="rr">${RARITY[d.rarity].name} · ${esc(d.arch)}</div>
       <div class="nm">${esc(d.name)}</div>
-      <div class="ds">${esc(d.desc)}${st ? `<br><b class="now">Now ${esc(st)}</b>` : ""}</div>
+      <div class="ds">${esc(d.desc)}${ed ? `<br><b class="edline">${EDITIONS[ed].name}: ${EDITIONS[ed].desc}</b>` : ""}${st ? `<br><b class="now">Now ${esc(st)}</b>` : ""}</div>
     </div>
   </div>`;
 }
 export function bigItem(key, extra = "") {
   const it = ITEMS[key];
-  const icon = it.kind === "tip" ? chipSVG("#2a6fd1", HAND_ABBR[it.hand]) : `<div class="tglyph">${TRICK_GLYPH[it.trick] || "✎"}</div>`;
+  const icon = it.kind === "tip" ? chipSVG(FAMILIES[it.fam].color, FAM_ABBR[it.fam]) : `<div class="tglyph">${TRICK_GLYPH[it.trick] || "✎"}</div>`;
   return `<div class="bigch ${it.kind} ${extra}">
     <div class="art itemart">${icon}</div>
     <div class="body">
@@ -86,7 +88,7 @@ export function bigItem(key, extra = "") {
 }
 export function itemTile(key, i) {
   const it = ITEMS[key];
-  const face = it.kind === "tip" ? chipSVG("#2a6fd1", HAND_ABBR[it.hand]) : `<span class="tglyph">${TRICK_GLYPH[it.trick] || "✎"}</span>`;
+  const face = it.kind === "tip" ? chipSVG(FAMILIES[it.fam].color, FAM_ABBR[it.fam]) : `<span class="tglyph">${TRICK_GLYPH[it.trick] || "✎"}</span>`;
   return `<div class="it ${it.kind}" data-it="${i}" role="button" tabindex="0" aria-label="${esc(it.name)}: ${esc(it.desc)}">${face}<small>${it.kind === "tip" ? "Tip" : "Trick"}</small></div>`;
 }
 export function upgradeLine(c) {
@@ -95,3 +97,8 @@ export function upgradeLine(c) {
   return `<b>${u.name}:</b> ${esc(u.desc)}`;
 }
 export { sellPrice };
+
+/** A family Tip as a chip, for the house choice and Tip packs. */
+export function famChip(f, size = 52) {
+  return `<span class="famchip" style="width:${size}px;height:${size}px">${chipSVG(FAMILIES[f].color, FAM_ABBR[f])}</span>`;
+}

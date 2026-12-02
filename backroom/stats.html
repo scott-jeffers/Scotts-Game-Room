@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Back Room stats</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Playfair+Display:wght@700&display=swap">
+  <style>
+    body { margin: 0; background: #072219; color: #f4efe2; font: 15px/1.5 Inter, system-ui, sans-serif; padding: 16px max(5vw, 16px) 48px; }
+    h1 { font: 700 2rem/1.1 "Playfair Display", Georgia, serif; color: #f0cf86; margin: .4rem 0 .2rem; }
+    h2 { font: 700 1.15rem "Playfair Display", Georgia, serif; color: #f0cf86; margin: 1.6rem 0 .5rem; }
+    .muted { color: #b9c4b5; } select { font: inherit; background: #0b2e23; color: inherit; border: 1px solid #d4a64a66; border-radius: 8px; padding: .35rem .5rem; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .6rem; margin-top: 1rem; }
+    .kpis div { background: #0003; border: 1px solid #d4a64a33; border-radius: 12px; padding: .7rem .8rem; }
+    .kpis b { display: block; font-size: 1.6rem; color: #f0cf86; font-variant-numeric: tabular-nums; }
+    .row { display: grid; grid-template-columns: minmax(7em, 11em) 1fr max-content; gap: .6rem; align-items: center; padding: 3px 0; }
+    .bar { height: 12px; background: #ffffff10; border-radius: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: linear-gradient(90deg, #d4a64a, #f0cf86); border-radius: 6px; }
+    .bar.red i { background: linear-gradient(90deg, #c8242f, #ff6e6e); }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; } .wrap { max-width: 900px; }
+  </style>
+</head>
+<body><div class="wrap">
+  <a href="./" style="color:#f0cf86">‹ Back Room</a>
+  <h1>How people play</h1>
+  <p class="muted">Anonymous summaries of finished runs (no names). <label>Month <select id="month"></select></label></p>
+  <div id="out"><p class="muted">Loading…</p></div>
+</div>
+<script type="module">
+  import * as L from "./logic.js";
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const out = document.getElementById("out"), sel = document.getElementById("month");
+  const d = new Date();
+  for (let i = 0; i < 6; i++) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); const k = `m-${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; sel.insertAdjacentHTML("beforeend", `<option value="${k}">${x.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</option>`); }
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "–");
+  const bars = (rows, red) => rows.map(([label, v, max, note]) => `<div class="row"><span>${esc(label)}</span><div class="bar ${red ? "red" : ""}"><i style="width:${max ? (100 * v) / max : 0}%"></i></div><span class="num">${esc(note)}</span></div>`).join("");
+  async function load() {
+    out.innerHTML = `<p class="muted">Loading…</p>`;
+    try {
+      const f = await import("../shared/firebase.js"); await f.getUser();
+      const snap = await f.get(f.ref(f.db, `lobbies/backroom-stats/${sel.value}/runs`));
+      const runs = Object.values(snap.val() || {}).filter((r) => r && r.v === 2);
+      if (!runs.length) { out.innerHTML = `<p class="muted">No finished runs this month yet.</p>`; return; }
+      const std = runs.filter((r) => r.len !== "quick");
+      const wins = std.filter((r) => r.won).length;
+      const reach = Array(9).fill(0); std.forEach((r) => { for (let i = 0; i <= Math.min(8, r.round); i++) reach[i]++; });
+      const held = {}, heldWin = {}; runs.forEach((r) => (r.chars || []).forEach((c) => { const id = c.split(":")[0]; held[id] = (held[id] || 0) + 1; if (r.won) heldWin[id] = (heldWin[id] || 0) + 1; }));
+      const hands = {}; runs.forEach((r) => Object.entries(r.hands || {}).forEach(([h, n]) => { hands[h] = (hands[h] || 0) + n; }));
+      const totalHands = Object.values(hands).reduce((a, b) => a + b, 0);
+      const best = Math.max(...runs.map((r) => r.best || 0));
+      const charRows = Object.keys(held).sort((a, b) => held[b] - held[a]).slice(0, 15).map((id) => [L.CHARACTERS[id]?.name || id, held[id], held[Object.keys(held).sort((a, b) => held[b] - held[a])[0]], `${held[id]} runs · ${pct(heldWin[id] || 0, held[id])} won`]);
+      out.innerHTML = `<div class="kpis"><div><b>${runs.length}</b>runs finished</div><div><b>${pct(wins, std.length)}</b>Standard runs won</div>
+        <div><b>${(std.reduce((a, r) => a + r.round, 0) / (std.length || 1)).toFixed(1)}</b>average round reached</div><div><b>${best.toLocaleString()}</b>biggest hand</div></div>
+        <h2>How far Standard runs get</h2>${bars(Array.from({ length: 8 }, (_, i) => [`Cleared round ${i + 1}`, reach[i + 1], std.length, pct(reach[i + 1], std.length)]), true)}
+        <h2>Most-hired regulars</h2>${bars(charRows)}
+        <h2>Hands played</h2>${bars(Object.entries(hands).sort((a, b) => b[1] - a[1]).map(([h, n]) => [L.HANDS[h]?.name || h, n, Object.values(hands).reduce((m, x) => Math.max(m, x), 0), pct(n, totalHands)]))}`;
+    } catch (e) { out.innerHTML = `<p class="muted">Couldn't load stats right now.</p>`; }
+  }
+  sel.addEventListener("change", load); load();
+</script>
+</body>
+</html>
