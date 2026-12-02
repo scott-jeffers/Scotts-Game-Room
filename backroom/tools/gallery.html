@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Back Room art gallery</title>
+<style>body{background:#072219;color:#eee;font:12px system-ui;margin:12px}.g{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.c{border-radius:8px;overflow:hidden;border:2px solid #d4a64a}.c svg{display:block;width:100%;height:auto}p{margin:2px 0 8px}.row{display:flex;gap:6px;margin:10px 0}.row svg{width:60px;height:90px;background:#fbf7ee;border-radius:6px}.chips svg{width:44px;height:44px;background:none}</style>
+<div class="g" id="g"></div><div class="row" id="ct"></div><div class="row chips" id="ch"></div>
+<script type="module">
+import { portrait, court, chipSVG } from "../art.js";
+import { CHARACTERS } from "../logic.js";
+g.innerHTML = Object.keys(CHARACTERS).map(id => `<div><div class="c">${portrait(id)}</div><p>${CHARACTERS[id].name}</p></div>`).join("");
+ct.innerHTML = [[11,"S","♠"],[12,"H","♥"],[13,"D","♦"],[13,"C","♣"]].map(([r,s,y]) => court(r,s,y)).join("");
+ch.innerHTML = chipSVG("#2a6fd1","PR") + chipSVG("#c8242f","") + chipSVG("#d4a64a","$","#2a1b02");
+</script>

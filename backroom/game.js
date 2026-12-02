@@ -1,6 +1,7 @@
 // Back Room — solo hub, Free Run and Daily. Firebase is only used for the Daily leaderboard.
 import * as L from "./logic.js";
 import { cardHTML, charTile, bigChar, bigItem, itemTile, esc, upgradeLine, sellPrice } from "./cards.js";
+import { chipSVG, portrait } from "./art.js";
 import { sfx as baseSfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
 
 const app = document.getElementById("app");
@@ -124,7 +125,7 @@ function showHub() {
     <section class="br-hero"><div class="fan">${fanHTML()}</div><h1>Back Room</h1><p class="tag">Poker hands, rotten odds, ridiculous scores.</p></section>
     ${freeLive ? `<button class="mode-btn" id="resume"><span class="ic">▶</span><span><b>Continue Free Run</b><small>Round ${free.round} · $${free.money} · seed ${esc(free.seed)}</small></span><span class="go">›</span></button>` : ""}
     <button class="mode-btn" id="free"><span class="ic">♠</span><span><b>Free Run</b><small>Unranked · unlimited tries · testing switches</small></span><span class="go">›</span></button>
-    <button class="mode-btn" id="daily"><span class="ic" style="color:#ff6b6b">♦</span><span><b>Daily</b><small>${
+    <button class="mode-btn" id="daily"><span class="ic" style="color:#c8242f">♦</span><span><b>Daily</b><small>${
       dState === "done" ? `Done today: reached round ${dToday.result.round} · best hand ${fmt(dToday.result.best)}`
       : dState === "live" ? `In progress: round ${dToday.run.round}. One attempt a day.`
       : `${prettyDate(today())} · same deal for everyone · one attempt`}</small></span><span class="go">›</span></button>
@@ -241,11 +242,11 @@ function showSetup() {
 }
 
 // ------------------------------------------------------------------ overlays
-function overlay(html, { onClose } = {}) {
+function overlay(html, { onClose, cls = "" } = {}) {
   closeOverlay();
   const el = document.createElement("div");
   el.className = "overlay";
-  el.innerHTML = `<div class="box">${html}</div>`;
+  el.innerHTML = `<div class="box ${cls}">${html}</div>`;
   el.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) { closeOverlay(); onClose && onClose(); } });
   document.body.appendChild(el);
   return el;
@@ -280,18 +281,70 @@ const modeLabel = () => (slot === "daily" ? "Daily" : "Free Run");
 
 function hudHTML() {
   const R = run.rnd;
+  const tw = R && R.twist;
+  const hr = L.isHighRoller(run, run.round);
+  const of = run.endless || run.round > L.lastRound(run) ? "" : `<span class="of">of ${L.lastRound(run)}</span>`;
+  return `<div class="placard">
+    <div class="rd"><span class="lbl">Round</span><b class="num">${run.round}</b>${of}${hr ? `<span class="hr">High Roller</span>` : ""}</div>
+    <div class="cash" id="cash">${chipSVG("#d4a64a", "$", "#3a2604")}<b class="num" id="money">$${run.money}</b></div>
+  </div>
+  ${tw ? `<div class="twist"><b>${esc(L.TWISTS[tw.id].name)}</b> ${esc(L.TWISTS[tw.id].desc(tw))}</div>` : ""}`;
+}
+function chipStack(n, color, max = 6) {
+  const k = Math.min(n, max);
+  return Array.from({ length: k }, (_, i) => `<i class="ck ${color}" style="--i:${i}"></i>`).join("");
+}
+function tableHTML() {
+  const R = run.rnd;
   const target = R ? R.target : L.targetFor(run, run.round);
   const score = R ? R.score : 0;
   const pct = Math.min(100, (100 * score) / target);
-  const tw = R && R.twist;
-  const hr = L.isHighRoller(run, run.round);
-  return `<div class="hud">
-    <div class="round">Round ${run.round}${run.endless || run.round > L.lastRound(run) ? "" : `<span class="muted" style="font-family:var(--ui);font-size:.75rem"> / ${L.lastRound(run)}</span>`}${hr ? `<span class="hr">HIGH ROLLER</span>` : ""}</div>
-    <div class="money num" id="money">$${run.money}</div>
-    <div class="bar ${score >= target ? "done" : ""}"><i id="bar" style="width:${pct}%"></i></div>
-    <div class="scoreline"><span>Score <b class="num" id="score">${fmt(score)}</b></span><span>Target <b class="num">${fmt(target)}</b></span></div>
-    ${tw ? `<div class="twist">◆ ${esc(L.TWISTS[tw.id].name)}: ${esc(L.TWISTS[tw.id].desc(tw))}</div>` : ""}
-  </div>`;
+  const plays = R ? R.plays - R.playsUsed : 0, discs = R ? R.discards : 0;
+  const ticks = Array.from({ length: 40 }, (_, i) => {
+    const a = (i / 40) * Math.PI * 2, r1 = i % 10 ? 49 : 47.5, r2 = 50.5;
+    return `<line x1="${50 + r1 * Math.sin(a)}" y1="${50 - r1 * Math.cos(a)}" x2="${50 + r2 * Math.sin(a)}" y2="${50 - r2 * Math.cos(a)}"/>`;
+  }).join("");
+  return `<section class="table m-idle" id="stage"><div class="felt">
+    <div class="cstack s-play" id="sPlay"><div class="cks">${chipStack(plays, "blue")}</div><b class="num" id="plays">${plays}</b><small>plays</small></div>
+    <div class="ring"><svg viewBox="-4 -4 108 108" class="dial" aria-hidden="true">
+      <g class="ticks">${ticks}</g>
+      <circle class="trk" cx="50" cy="50" r="43"/>
+      <circle class="arc${score >= target ? " done" : ""}" id="arc" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${pct} 100" transform="rotate(-90 50 50)"/>
+    </svg></div>
+    <div class="cstack s-disc" id="sDisc"><div class="cks">${chipStack(discs, "red")}</div><b class="num" id="discards">${discs}</b><small>discards</small></div>
+    <div class="ringin">
+      <div class="rl">Score</div>
+      <div class="handname" id="handname"></div>
+      <div class="played" id="played"></div>
+      <div class="calc idle"><div class="box c num" id="cchips">0</div><div class="x">×</div><div class="box m num" id="cmult">0</div></div>
+      <div class="rscore num" id="score">${fmt(score)}</div>
+      <div class="rt">of <b class="num">${fmt(target)}</b></div>
+      <div class="total num" id="total"></div>
+      <div class="preview" id="preview"></div>
+    </div>
+  </div></section>`;
+}
+/** The top chip of a stack slides off when it is spent. */
+function spendChip(sel) {
+  const c = document.querySelector(`${sel} .ck:last-child`);
+  if (!c) return;
+  c.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-26px) scale(.9)", opacity: 0 }],
+    { duration: 300 / prefs.speed, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+}
+function setMode(m) { const t = document.getElementById("stage"); if (t) t.className = `table m-${m}`; }
+function setArc() {
+  const R = run.rnd, a = document.getElementById("arc"); if (!a || !R) return;
+  a.setAttribute("stroke-dasharray", `${Math.min(100, (100 * R.score) / R.target)} 100`);
+  a.classList.toggle("done", R.score >= R.target);
+}
+function setStacks() {
+  const R = run.rnd; if (!R) return;
+  const p = R.plays - R.playsUsed, d = R.discards;
+  const sp = document.querySelector("#sPlay .cks"), sd = document.querySelector("#sDisc .cks");
+  if (sp) sp.innerHTML = chipStack(p, "blue");
+  if (sd) sd.innerHTML = chipStack(d, "red");
+  const pe = document.getElementById("plays"), de = document.getElementById("discards");
+  if (pe) pe.textContent = p; if (de) de.textContent = d;
 }
 function rackHTML() {
   const chars = [];
@@ -305,20 +358,13 @@ function rackHTML() {
 function renderPlay(frozen = false) {
   const R = run.rnd;
   app.innerHTML = `${header(modeLabel(), "#hub", "Lobby")}
-  <main class="br-game" id="game">
+  <main class="br-game play" id="game">
     ${hudHTML()}
     ${rackHTML()}
-    <section class="stage" id="stage">
-      <div class="drawpile"><div class="back"></div><span class="num" id="pile">${R ? R.pile.length : 0}/${run.deck.length}</span></div>
-      <div class="handname" id="handname"></div>
-      <div class="played" id="played"></div>
-      <div class="calc"><div class="box c num" id="cchips">0</div><div class="x">×</div><div class="box m num" id="cmult">0</div></div>
-      <div class="total num" id="total"></div>
-    </section>
-    <div class="preview" id="preview"></div>
+    ${tableHTML()}
     <div class="handtools">
-      <div class="counts"><span class="p">Plays <b class="num" id="plays">${R ? R.plays - R.playsUsed : 0}</b></span><span class="d">Discards <b class="num" id="discards">${R ? R.discards : 0}</b></span></div>
-      <div style="display:flex;gap:.3rem">
+      <div class="minideck"><div class="back"></div><span class="num" id="pile">${R ? R.pile.length : 0}</span><small>left</small></div>
+      <div class="tools">
         ${run.sandbox ? `<button id="sbx">+ Add</button>` : ""}
         ${run.breakdown ? `<button id="bd">Maths</button>` : ""}
         <button id="sortr">Rank</button><button id="sorts">Suit</button>
@@ -326,7 +372,7 @@ function renderPlay(frozen = false) {
       </div>
     </div>
     <div class="hand" id="hand"></div>
-    <div class="actions"><button class="disc" id="discard">Discard</button><button class="primary" id="play">Play hand</button></div>
+    <div class="actions"><button class="disc" id="discard">Discard</button><button class="primary playbtn" id="play">Play hand</button></div>
   </main>`;
   layoutHand(new Set(frozen ? [] : R ? R.held : []));
   bindPlay();
@@ -393,16 +439,21 @@ function updateSel() {
   const canAct = run.phase === "play" && !busy;
   if (playBtn) playBtn.disabled = !canAct || !sel.length || R.playsUsed >= R.plays;
   if (discBtn) discBtn.disabled = !canAct || !sel.length || R.discards <= 0;
-  if (!pv) return;
+  if (!pv || busy) return;
   if (armed !== null) {
     const it = L.ITEMS[run.items[armed]];
-    pv.innerHTML = `<b>${esc(it.name)}</b>: select ${it.max === 1 ? "1 card" : `up to ${it.max} cards`}, then tap the Trick again`;
+    setMode("idle");
+    pv.innerHTML = `<b>${esc(it.name)}</b>: pick ${it.max === 1 ? "1 card" : `up to ${it.max}`}, then tap it again`;
     return;
   }
-  if (!sel.length) { pv.innerHTML = run.phase === "play" ? `Select up to 5 cards` : ""; showCalc(); return; }
+  document.getElementById("play")?.classList.remove("go");
+  if (!sel.length) { setMode("idle"); pv.innerHTML = run.phase === "play" ? `Tap cards to build a hand` : ""; showCalc(); return; }
   const s = L.scorePlay(run, sel, { preview: true });
   const hv = L.handValues(run, s.type);
-  pv.innerHTML = `<b>${esc(s.name)}</b> <span class="muted">Lv ${hv.level}</span> · about <b class="num">${fmt(s.total)}</b>${s.total + R.score >= R.target ? ` <span style="color:#8ff0a6">· clears it</span>` : ""}`;
+  setMode("sel");
+  const clears = s.total + R.score >= R.target;
+  const pb = document.getElementById("play"); if (pb) pb.classList.toggle("go", clears);
+  pv.innerHTML = `<span class="est">≈ <b class="num">${fmt(s.total)}</b></span>${clears ? `<span class="clr">clears it</span>` : ""}`;
   showCalc(s.type, hv.chips, hv.mult, hv.level);
 }
 function showCalc(type, chips, mult, level) {
@@ -548,6 +599,8 @@ async function doPlay() {
   lastPlay = res;
   persist();
   updateSel();
+  setMode("score");
+  spendChip("#sPlay");
 
   // cards fly to the stage
   document.querySelectorAll("#hand .pc").forEach((c) => { if (ids.includes(c.dataset.id)) c.remove(); });
@@ -593,10 +646,9 @@ async function doPlay() {
   if (!skipping) sfx.total();
   await countUp(tot, res.total, 520);
   const sc = document.getElementById("score");
-  if (sc) countUp(sc, R.score, 420);
-  const bar = document.getElementById("bar");
-  if (bar) { bar.style.width = `${Math.min(100, (100 * R.score) / R.target)}%`; bar.parentElement.classList.toggle("done", R.score >= R.target); }
-  if (res.total >= 1e5 || flame) { if (!skipping) sfx.big(); }
+  if (sc) sc.textContent = fmt(R.score);
+  setArc();
+  if (res.total >= 1e5 || flame) { if (!skipping) sfx.big(); const st = document.getElementById("stage"); st && st.classList.add("hot"); }
 
   for (const id of res.broken) {
     const e = played.querySelector(`[data-id="${CSS.escape(id)}"]`);
@@ -616,7 +668,8 @@ async function doPlay() {
   if (res.cleared) { await beat(150); return showRoundWin(); }
   if (run.phase === "over") { await beat(150); return showOver(); }
   const dealt = new Set(run.rnd.held.filter((id) => !heldBefore.has(id)));
-  document.getElementById("plays").textContent = R.plays - R.playsUsed;
+  setMode("idle");
+  setStacks();
   refreshRack();
   layoutHand(dealt);
   refreshPile();
@@ -631,13 +684,14 @@ async function doDiscard() {
   const els = ids.map((id) => document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`)).filter(Boolean);
   const res = L.discard(run, ids);
   if (res.error) { busy = false; toast(esc(res.error)); updateSel(); return; }
+  spendChip("#sDisc");
   persist();
   sfx.card();
   els.forEach((e, i) => e.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${200 + i * 15}px, -60px) rotate(30deg)`, opacity: 0 }],
     { duration: 280 / prefs.speed, delay: (i * 30) / prefs.speed, easing: "ease-in", fill: "forwards" }));
   if (res.money) { pop(document.getElementById("money"), `+$${res.money}`, "money"); sfx.money(); refreshMoney(); }
   await wait(320);
-  document.getElementById("discards").textContent = run.rnd.discards;
+  setStacks();
   layoutHand(new Set(run.rnd.held.filter((id) => !heldBefore.has(id))));
   refreshPile();
   busy = false;
@@ -700,14 +754,14 @@ function showRoundWin() {
   const R = run.rnd, P = run.lastPayout, tip = run.lastTip;
   if (run.phase === "won") return showOver();
   confetti(90); sfx.win();
-  const ov = overlay(`<div class="kicker" style="text-align:center">Round ${run.round} cleared</div>
+  const ov = overlay(`<div class="stamp">PAID</div><div class="kicker" style="text-align:center">Round ${run.round} cleared</div>
     <h2>${R.score >= R.target * 3 ? "Crushed it" : R.score >= R.target * 1.6 ? "Comfortably done" : "Made it"}</h2>
     <div class="big-score num">${fmt(R.score)}</div>
     <div class="sub">Target ${fmt(R.target)} · ${R.playsUsed} play${R.playsUsed > 1 ? "s" : ""}</div>
     ${tip ? `<div class="levelup">The house tips you: <b>${esc(L.HANDS[tip.hand].name)}</b> is now <b>Lv ${tip.level}</b></div>` : ""}
     <ul class="paylines">${P.lines.map((l, i) => `<li style="animation-delay:${(150 + i * 160) / prefs.speed}ms"><span>${esc(l.label)}</span><b class="num">${l.amt < 0 ? "−" : "+"}$${Math.abs(l.amt)}</b></li>`).join("")}
       <li class="tot" style="animation-delay:${(150 + P.lines.length * 160) / prefs.speed}ms"><span>You now have</span><b class="num">$${run.money}</b></li></ul>
-    <button class="primary big" id="toshop">To the shop</button>`);
+    <button class="primary big" id="toshop">To the shop</button>`, { cls: "receipt" });
   P.lines.forEach((_, i) => setTimeout(() => sfx.money(), (150 + i * 160) / prefs.speed));
   ov.querySelector("#toshop").addEventListener("click", () => { closeOverlay(); renderShop(); });
 }
@@ -720,10 +774,8 @@ function renderShop() {
   const afford = (p) => run.sandbox || run.money >= p;
   app.innerHTML = `${header(modeLabel(), "#hub", "Lobby")}
   <main class="br-game" id="game">
-    <div class="hud" style="grid-template-columns:1fr auto">
-      <div class="round">The Shop</div><div class="money num" id="money">$${run.money}</div>
-      <div class="scoreline"><span>Next: round ${run.round + 1}${nextHR ? ` · <b style="color:var(--xmult)">High Roller</b>` : ""}</span><span>Target <b class="num">${fmt(nextT)}</b></span></div>
-    </div>
+    <div class="placard"><div class="rd"><span class="shopt">The Shop</span></div><div class="cash">${chipSVG("#d4a64a", "$", "#3a2604")}<b class="num" id="money">$${run.money}</b></div></div>
+    <div class="nextup">Next: <b>Round ${run.round + 1}</b>${nextHR ? ` · <b style="color:var(--xmult)">High Roller</b>` : ""} · target <b class="num">${fmt(nextT)}</b></div>
     ${rackHTML()}
     <div class="shop">
       <h3>For sale <small>tap to see, tap Buy to take it</small></h3>
