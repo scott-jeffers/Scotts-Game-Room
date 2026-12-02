@@ -8,6 +8,10 @@ Static multiplayer games on GitHub Pages + Firebase Realtime Database. No build 
 - One folder per game. Pattern: `logic.js` = pure rules + bot (no DOM/Firebase), `game.js` = UI calling `startRoom`.
 - `trivia/` is the exception: `index.html` + `solo.js` are a Firebase-free hub (Daily / Quick / Survival);
   `trivia/party/` uses `startRoom`. Questions live in `trivia/data/*.json`, built by `trivia/tools/generate.mjs`.
+- `chess/` is a hub like trivia: `index.html` + `hub.js` link to `chess/classic/` (startRoom id `chess`), `dicechess/`
+  (kept at its old path so lobby links still work) and `chess/puzzles/` (solo). `chess/engine.js` = full rules + bot,
+  `chess/board.js` = shared board drawing (styles from `dicechess/dicechess.css` + `chess/chess.css`).
+  Puzzles are a fixed CC0 Lichess set in `chess/puzzles/data/<level>.json`. Test with `node chess/tools/test.mjs`.
 
 ## Working alongside other sessions
 More than one Claude chat may be editing this repo at once.
