@@ -33,7 +33,7 @@ const RULES = `<h2>♟️ Chess</h2>
 
 app.innerHTML = `
   <header class="topbar">
-    <a class="home" href="../" aria-label="Back to Game Room">‹ <span>Games</span></a>
+    <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
     <div class="title">♟️ Chess</div>
     <div class="extra">
       <button class="icon" data-help aria-label="About">?</button>
@@ -71,7 +71,7 @@ app.innerHTML = `
     <div class="ch-levels">${LEVELS.map(([id, e, label, r], i) =>
       `<a href="puzzles/?level=${id}" class="${i === mine ? "mine" : ""}"><b>${e}</b>${label}<small>${r}</small></a>`).join("")}</div>
 
-    <p class="muted small ch-credit">3,500 puzzles from the free <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a>.<br>Scott's Game Room v${VERSION}</p>
+    <p class="muted small ch-credit">3,500 puzzles from the free <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a>.<br>Nightly Table v${VERSION}</p>
   </main>`;
 
 app.addEventListener("click", (e) => {

@@ -31,7 +31,7 @@ const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 
 function header(title = "🧠 Trivia") {
   return `<header class="topbar">
-    <a class="home" href="../" aria-label="Back to Game Room">‹ <span>Games</span></a>
+    <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
     <div class="title">${title}</div>
     <div class="extra">
       <button class="icon" data-help aria-label="How to play">?</button>
@@ -49,7 +49,7 @@ app.addEventListener("click", (e) => {
 async function showHub() {
   stopTimer();
   document.body.classList.remove("in-game");
-  document.title = "Trivia · Scott's Game Room";
+  document.title = "Trivia · Nightly Table";
   const today = localDate();
   const stats = loadJSON(DAILY_KEY, {});
   const done = stats.history && stats.history[today];

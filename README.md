@@ -1,6 +1,6 @@
-# Scott's Game Room
+# Nightly Table
 
-Multiplayer browser games for friends. Static site on GitHub Pages + Firebase Realtime Database.
+Multiplayer browser games for friends at https://nightlytable.com. Static site on GitHub Pages + Firebase Realtime Database.
 
 - `index.html` — home page / game grid
 - `shared/` — Firebase config, lobby system (`room.js`), styles

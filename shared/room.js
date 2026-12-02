@@ -14,7 +14,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 export { esc };
 
 const versionTag = (game) =>
-  `<p class="ver">Scott's Game Room v${VERSION}${game.version ? ` · ${esc(game.title)} v${esc(game.version)}` : ""}</p>`;
+  `<p class="ver">Nightly Table v${VERSION}${game.version ? ` · ${esc(game.title)} v${esc(game.version)}` : ""}</p>`;
 
 /** An option's current value: what the lobby set, else the option's default (`def`), else off. */
 function optionValue(o, lobby) {
@@ -46,7 +46,7 @@ export function playerList(lobby) {
  */
 export async function startRoom(game) {
   const root = document.getElementById("app");
-  document.title = `${game.title} · Scott's Game Room`;
+  document.title = `${game.title} · Nightly Table`;
   const params = new URLSearchParams(location.search);
   const presetLobby = cleanLobbyId(params.get("lobby"));
 
@@ -54,7 +54,7 @@ export async function startRoom(game) {
 
   function header(extra = "") {
     return `<header class="topbar">
-      <a class="home" href="../" aria-label="Back to Game Room">‹ <span>Games</span></a>
+      <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
       <div class="title">${game.emoji || ""} ${esc(game.title)} ${extra}</div>
       <div class="extra">
         ${game.rules ? `<button class="icon" data-help aria-label="How to play">?</button>` : ""}

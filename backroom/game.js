@@ -162,7 +162,7 @@ function fanHTML() {
 function showHub() {
   clearCoach();
   document.body.classList.remove("in-game");
-  document.title = "Back Room · Scott's Game Room";
+  document.title = "Back Room · Nightly Table";
   run = null; slot = null;
   const free = load(K.free, null);
   const freeLive = free && (free.phase === "play" || free.phase === "shop" || free.phase === "pick");

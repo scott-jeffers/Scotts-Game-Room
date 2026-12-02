@@ -1,4 +1,4 @@
-# Scott's Game Room — notes for Claude sessions
+# Nightly Table — notes for Claude sessions
 
 Static multiplayer games on GitHub Pages + Firebase Realtime Database. No build step, no npm deps for the site.
 

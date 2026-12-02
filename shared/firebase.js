@@ -1,4 +1,4 @@
-// Shared Firebase setup for every game in Scott's Game Room.
+// Shared Firebase setup for every game in Nightly Table.
 // This config is public by design; database.rules.json is what protects the data.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
