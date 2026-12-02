@@ -56,30 +56,65 @@ export const UPGRADES = {
   stone: { name: "Stone", desc: "+50 chips. No rank or suit; always scores." },
 };
 
-function baseDeck() {
+function baseDeck(deck = "classic") {
   const cards = {};
-  for (const s of SUITS) for (let r = 2; r <= 14; r++) cards[`${r}${s}`] = { id: `${r}${s}`, r, s, upg: null };
+  if (deck === "twotone") {
+    for (const s of ["H", "S"]) for (let r = 2; r <= 14; r++) for (const k of ["", "~b"]) cards[`${r}${s}${k}`] = { id: `${r}${s}${k}`, r, s, upg: null };
+    return cards;
+  }
+  for (const s of SUITS) for (let r = 2; r <= 14; r++) {
+    if (deck === "nofaces" && r >= 11 && r <= 13) continue;
+    cards[`${r}${s}`] = { id: `${r}${s}`, r, s, upg: null };
+  }
   return cards;
 }
 
 // ------------------------------------------------------------------ hands
+// Hands level up in FAMILIES, so Pair and Two Pair grow together, and so on.
 export const HANDS = {
-  high:     { name: "High Card",       chips: 5,   mult: 1,  up: [10, 1] },
-  pair:     { name: "Pair",            chips: 10,  mult: 2,  up: [15, 1] },
-  twopair:  { name: "Two Pair",        chips: 20,  mult: 2,  up: [20, 1] },
-  trips:    { name: "Three of a Kind", chips: 30,  mult: 3,  up: [20, 2] },
-  straight: { name: "Straight",        chips: 30,  mult: 4,  up: [30, 3] },
-  flush:    { name: "Flush",           chips: 35,  mult: 4,  up: [15, 2] },
-  full:     { name: "Full House",      chips: 40,  mult: 4,  up: [25, 2] },
-  quads:    { name: "Four of a Kind",  chips: 60,  mult: 7,  up: [30, 3] },
-  sflush:   { name: "Straight Flush",  chips: 100, mult: 8,  up: [40, 4] },
-  five:     { name: "Five of a Kind",  chips: 120, mult: 12, up: [35, 3] },
+  high:     { name: "High Card",       chips: 5,   mult: 1,  fam: ["high"] },
+  pair:     { name: "Pair",            chips: 10,  mult: 2,  fam: ["pairs"] },
+  twopair:  { name: "Two Pair",        chips: 20,  mult: 2,  fam: ["pairs"] },
+  trips:    { name: "Three of a Kind", chips: 30,  mult: 3,  fam: ["sets"] },
+  straight: { name: "Straight",        chips: 30,  mult: 4,  fam: ["straights"] },
+  flush:    { name: "Flush",           chips: 35,  mult: 4,  fam: ["flushes"] },
+  full:     { name: "Full House",      chips: 40,  mult: 4,  fam: ["sets"] },
+  quads:    { name: "Four of a Kind",  chips: 60,  mult: 7,  fam: ["sets"] },
+  sflush:   { name: "Straight Flush",  chips: 100, mult: 8,  fam: ["straights", "flushes"] },
+  five:     { name: "Five of a Kind",  chips: 120, mult: 12, fam: ["sets"] },
 };
 export const HAND_ORDER = ["high", "pair", "twopair", "trips", "straight", "flush", "full", "quads", "sflush", "five"];
+/** Each family: what one level adds to every hand in it, and its mastery milestones. */
+export const FAMILIES = {
+  pairs:     { name: "Pairs",     hands: ["pair", "twopair"],               up: [15, 1], color: "#3a8dde" },
+  sets:      { name: "Sets",      hands: ["trips", "full", "quads", "five"], up: [25, 2], color: "#c8242f" },
+  straights: { name: "Straights", hands: ["straight", "sflush"],            up: [30, 2], color: "#2e9d55" },
+  flushes:   { name: "Flushes",   hands: ["flush", "sflush"],               up: [20, 2], color: "#8f2b5c" },
+  high:      { name: "High Card", hands: ["high"],                          up: [15, 1], color: "#6b6b6b" },
+};
+export const FAMILY_ORDER = ["pairs", "sets", "straights", "flushes", "high"];
+/** Mastery: at these levels every hand in the family gets a multiplier on top. */
+export const MASTERY = [[12, 4], [8, 3], [5, 2], [3, 1.5]];
+export const masteryX = (lv) => { for (const [at, x] of MASTERY) if (lv >= at) return x; return 1; };
+export const nextMastery = (lv) => { const m = MASTERY.slice().reverse().find(([at]) => lv < at); return m ? { at: m[0], x: m[1] } : null; };
+export const famLevel = (run, f) => (run.levels && run.levels[f]) || 1;
+export const familyOf = (type) => HANDS[type].fam[0];
 
 export function handValues(run, type) {
-  const h = HANDS[type], lv = (run.levels && run.levels[type]) || 1;
-  return { chips: h.chips + h.up[0] * (lv - 1), mult: h.mult + h.up[1] * (lv - 1), level: lv };
+  const h = HANDS[type];
+  let chips = h.chips, mult = h.mult, level = 1;
+  for (const f of h.fam) {
+    const lv = famLevel(run, f), up = FAMILIES[f].up;
+    chips += up[0] * (lv - 1); mult += up[1] * (lv - 1); level = Math.max(level, lv);
+  }
+  return { chips, mult, level, mastery: masteryX(level) };
+}
+/** Level a family up by n. Returns { family, from, to, mastered: x|null }. */
+export function levelUp(run, f, n = 1) {
+  const from = famLevel(run, f), to = from + n;
+  run.levels[f] = to;
+  const mastered = masteryX(to) > masteryX(from) ? masteryX(to) : null;
+  return { family: f, from, to, mastered };
 }
 
 /** Which suits a card counts as (wild = all, stone = none). */
@@ -159,10 +194,17 @@ const hasPair = (cards) => {
 //   payout(run)         — money at round end
 //   onPlay / onDiscard / onRoundEnd — bookkeeping on run.chars[i].st
 export const CHARACTERS = {
+  // ---- Generalist
   regular:   { name: "The Regular", rarity: "C", price: 4, arch: "Generalist", desc: "+4 mult.",
     after: (x) => x.mult(4) },
   stack:     { name: "The Stack", rarity: "C", price: 4, arch: "Generalist", desc: "+30 chips.",
     after: (x) => x.chips(30) },
+  nephew:    { name: "Dealer's Nephew", rarity: "C", price: 6, arch: "Generalist", desc: "+1 hand every round." },
+  nightowl:  { name: "Night Owl", rarity: "U", price: 7, arch: "Generalist", desc: "x3 mult on the last hand of a round.",
+    after: (x) => { if (x.lastPlay) x.xmult(3); } },
+  purist:    { name: "The Purist", rarity: "U", price: 7, arch: "Generalist", desc: "x2 mult if you haven't discarded this round.",
+    after: (x) => { if (!x.discarded) x.xmult(2); } },
+  // ---- Flush
   florist:   { name: "The Florist", rarity: "C", price: 5, arch: "Flush", desc: "+3 mult for each ♥ scored.",
     onCard: (x, c) => { if (x.suitIs(c, "H")) x.mult(3); } },
   jeweller:  { name: "The Jeweller", rarity: "C", price: 5, arch: "Flush", desc: "+3 mult for each ♦ scored.",
@@ -173,65 +215,94 @@ export const CHARACTERS = {
     onCard: (x, c) => { if (x.suitIs(c, "S")) x.mult(3); } },
   tailor:    { name: "The Tailor", rarity: "C", price: 5, arch: "Flush", desc: "+10 mult on a Flush.",
     after: (x) => { if (x.contains("flush")) x.mult(10); } },
-  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Sets", desc: "+8 mult if the hand contains a pair.",
-    after: (x) => { if (x.pair) x.mult(8); } },
-  landlord:  { name: "The Landlord", rarity: "C", price: 5, arch: "Sets", desc: "+80 chips on Three of a Kind or better sets.",
-    after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.chips(80); } },
-  shooter:   { name: "Straight Shooter", rarity: "C", price: 5, arch: "Straights", desc: "+12 mult on a Straight.",
-    after: (x) => { if (x.contains("straight")) x.mult(12); } },
-  tipjar:    { name: "Tip Jar", rarity: "C", price: 4, arch: "Economy", desc: "+$1 for each face card discarded.",
-    onDiscard: (run, cards, ch, out) => { const n = cards.filter(isFace).length; if (n) out.money += n; } },
-  nephew:    { name: "Dealer's Nephew", rarity: "C", price: 5, arch: "Control", desc: "+1 discard every round." },
-  sharp:     { name: "The Sharp", rarity: "C", price: 5, arch: "Faces", desc: "Face cards give +30 chips when scored.",
-    onCard: (x, c) => { if (isFace(c)) x.chips(30); } },
-  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Sets", desc: "x2 mult if the hand contains a pair.",
-    after: (x) => { if (x.pair) x.xmult(2); } },
-  nightowl:  { name: "Night Owl", rarity: "U", price: 7, arch: "Generalist", desc: "x3 mult on the last play of a round.",
-    after: (x) => { if (x.lastPlay) x.xmult(3); } },
   duchess:   { name: "The Duchess", rarity: "U", price: 7, arch: "Flush", desc: "x2 mult on a Flush.",
     after: (x) => { if (x.contains("flush")) x.xmult(2); } },
-  syndicate: { name: "The Syndicate", rarity: "U", price: 7, arch: "Sets", desc: "x2 mult on Three of a Kind, Full House or better sets.",
+  matchmaker:{ name: "The Matchmaker", rarity: "U", price: 7, arch: "Flush", desc: "x1.5 mult if every scored card is the same colour.",
+    after: (x) => { if (x.oneColour) x.xmult(1.5); } },
+  heiress:   { name: "The Heiress", rarity: "R", price: 9, arch: "Flush", desc: "x3 mult on a Flush.",
+    after: (x) => { if (x.contains("flush")) x.xmult(3); } },
+  // ---- Sets
+  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Sets", desc: "+8 mult if the hand contains a pair.",
+    after: (x) => { if (x.pair) x.mult(8); } },
+  landlord:  { name: "The Landlord", rarity: "C", price: 5, arch: "Sets", desc: "+80 chips on Three of a Kind or bigger sets.",
+    after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.chips(80); } },
+  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Sets", desc: "x1.5 mult if the hand contains a pair.",
+    after: (x) => { if (x.pair) x.xmult(1.5); } },
+  bookie:    { name: "The Bookie", rarity: "U", price: 6, arch: "Sets", desc: "x2 mult on Two Pair or Full House.",
+    after: (x) => { if (x.type === "twopair" || x.type === "full") x.xmult(2); } },
+  syndicate: { name: "The Syndicate", rarity: "U", price: 7, arch: "Sets", desc: "x2 mult on Three of a Kind or bigger sets.",
     after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.xmult(2); } },
-  conductor: { name: "The Conductor", rarity: "U", price: 7, arch: "Straights", desc: "x2.5 mult on a Straight.",
-    after: (x) => { if (x.contains("straight")) x.xmult(2.5); } },
+  godfather: { name: "The Godfather", rarity: "R", price: 9, arch: "Sets", desc: "x3 mult on Full House, Four or Five of a Kind.",
+    after: (x) => { if (["full", "quads", "five"].includes(x.type)) x.xmult(3); } },
+  // ---- Straights
+  shooter:   { name: "Straight Shooter", rarity: "C", price: 5, arch: "Straights", desc: "+12 mult on a Straight.",
+    after: (x) => { if (x.contains("straight")) x.mult(12); } },
+  marathoner:{ name: "The Marathoner", rarity: "U", price: 7, arch: "Straights", desc: "x2 mult on a Straight.",
+    after: (x) => { if (x.contains("straight")) x.xmult(2); } },
+  conductor: { name: "The Conductor", rarity: "U", price: 7, arch: "Straights", desc: "x3 mult on a Straight that includes a face card.",
+    after: (x) => { if (x.contains("straight") && x.faces > 0) x.xmult(3); } },
+  climber:   { name: "The Climber", rarity: "R", price: 8, arch: "Straights", desc: "Gains x0.25 mult for every Straight played this run.",
+    stat: (ch) => `x${(1 + 0.25 * ((ch.st && ch.st.n) || 0)).toFixed(2)}`,
+    onPlay: (run, ch, type) => { if (type === "straight" || type === "sflush") { ch.st = ch.st || {}; ch.st.n = (ch.st.n || 0) + 1; } },
+    after: (x, ch) => { const n = (ch.st && ch.st.n) || 0; if (n) x.xmult(1 + 0.25 * n); } },
+  shortdeck: { name: "Short Deck", rarity: "R", price: 10, arch: "Straights", desc: "Straights and Flushes can be made with 4 cards." },
+  // ---- Faces
+  sharp:     { name: "The Sharp", rarity: "C", price: 5, arch: "Faces", desc: "Face cards give +30 chips when scored.",
+    onCard: (x, c) => { if (isFace(c)) x.chips(30); } },
   royals:    { name: "The Royals", rarity: "U", price: 7, arch: "Faces", desc: "x1.5 mult if at least 2 face cards score.",
     after: (x) => { if (x.faces >= 2) x.xmult(1.5); } },
-  hotstreak: { name: "Hot Streak", rarity: "U", price: 6, arch: "Scaling", desc: "Gains +2 mult each time you repeat your last hand type. Resets otherwise.",
-    stat: (ch) => `+${(ch.st && ch.st.m) || 0} mult`,
-    onPlay: (run, ch, type) => { ch.st = ch.st || {}; ch.st.m = ch.st.last === type ? (ch.st.m || 0) + 2 : 0; ch.st.last = type; },
-    after: (x, ch) => { const m = (ch.st && ch.st.m) || 0; if (m) x.mult(m); } },
-  bouncer:   { name: "The Bouncer", rarity: "U", price: 6, arch: "Thin deck", desc: "+15 chips for each card removed from your deck this run.",
-    stat: (ch, run) => `+${15 * (run.stats.removed || 0)} chips`,
-    after: (x) => { const n = x.run.stats.removed || 0; if (n) x.chips(15 * n); } },
-  loanshark: { name: "Loan Shark", rarity: "U", price: 6, arch: "Economy", desc: "Interest cap +$5. You pay $1 when each round ends.",
-    payout: () => -1 },
-  glasscutter: { name: "Glass Cutter", rarity: "U", price: 6, arch: "Enhancements", desc: "Glass cards never shatter." },
-  banker:    { name: "The Banker", rarity: "U", price: 7, arch: "Economy", desc: "+1 mult for every $5 you hold.",
-    after: (x) => { const n = Math.floor(Math.max(0, x.run.money) / 5); if (n) x.mult(n); } },
-  collector: { name: "The Collector", rarity: "U", price: 6, arch: "Scaling", desc: "+2 mult for every Tip used this run.",
-    stat: (ch, run) => `+${2 * (run.stats.tips || 0)} mult`,
-    after: (x) => { const n = x.run.stats.tips || 0; if (n) x.mult(2 * n); } },
-  counter:   { name: "Card Counter", rarity: "R", price: 8, arch: "Scaling", desc: "Gains x0.1 mult for every Ace scored this run.",
-    stat: (ch, run) => `x${(1 + 0.1 * (run.stats.aces || 0)).toFixed(1)}`,
-    after: (x) => { const n = x.run.stats.aces || 0; if (n) x.xmult(1 + 0.1 * n); } },
+  courtier:  { name: "The Courtier", rarity: "U", price: 7, arch: "Faces", desc: "x1.25 mult for each face card left in your hand.",
+    after: (x) => { if (x.facesHeld) x.xmult(Math.pow(1.25, x.facesHeld)); } },
   society:   { name: "High Society", rarity: "R", price: 9, arch: "Faces", desc: "Face cards give x1.5 mult when scored.",
     onCard: (x, c) => { if (isFace(c)) x.xmult(1.5); } },
-  bottom:    { name: "Bottom Dealer", rarity: "R", price: 8, arch: "Low cards", desc: "Scored 2s to 5s trigger twice." },
-  shortdeck: { name: "Short Deck", rarity: "R", price: 8, arch: "Straights, Flush", desc: "Straights and Flushes can be made with 4 cards." },
-  lastcall:  { name: "Last Call", rarity: "R", price: 8, arch: "Scaling", desc: "Gains x0.25 mult for each round cleared using 2 plays or fewer.",
+  // ---- Economy
+  tipjar:    { name: "Tip Jar", rarity: "C", price: 4, arch: "Economy", desc: "+$2 for each face card discarded.",
+    onDiscard: (run, cards, ch, out) => { const n = cards.filter(isFace).length; if (n) out.money += 2 * n; } },
+  banker:    { name: "The Banker", rarity: "U", price: 6, arch: "Economy", desc: "+1 mult for every $3 you hold.",
+    after: (x) => { const n = Math.floor(Math.max(0, x.run.money) / 3); if (n) x.mult(n); } },
+  loanshark: { name: "Loan Shark", rarity: "U", price: 5, arch: "Economy", desc: "Pays you $12 when hired. You pay $2 when each round ends.",
+    onBuy: (run) => { run.money += 12; }, payout: () => -2 },
+  tycoon:    { name: "The Tycoon", rarity: "R", price: 9, arch: "Economy", desc: "x1 mult plus x0.1 for every $5 you hold.",
+    stat: (ch, run) => `x${(1 + 0.1 * Math.floor(Math.max(0, run.money) / 5)).toFixed(1)}`,
+    after: (x) => { const n = Math.floor(Math.max(0, x.run.money) / 5); if (n) x.xmult(1 + 0.1 * n); } },
+  // ---- Scaling
+  hotstreak: { name: "Hot Streak", rarity: "U", price: 6, arch: "Scaling", desc: "Gains +3 mult each time you repeat your last hand type. Resets otherwise.",
+    stat: (ch) => `+${(ch.st && ch.st.m) || 0} mult`,
+    onPlay: (run, ch, type) => { ch.st = ch.st || {}; ch.st.m = ch.st.last === type ? (ch.st.m || 0) + 3 : 0; ch.st.last = type; },
+    after: (x, ch) => { const m = (ch.st && ch.st.m) || 0; if (m) x.mult(m); } },
+  collector: { name: "The Collector", rarity: "U", price: 6, arch: "Scaling", desc: "+2 mult for every level your hands have gained this run.",
+    stat: (ch, run) => `+${2 * totalLevels(run)} mult`,
+    after: (x) => { const n = totalLevels(x.run); if (n) x.mult(2 * n); } },
+  counter:   { name: "Card Counter", rarity: "R", price: 8, arch: "Scaling", desc: "Gains x0.05 mult for every Ace scored this run.",
+    stat: (ch, run) => `x${(1 + 0.05 * (run.stats.aces || 0)).toFixed(2)}`,
+    after: (x) => { const n = x.run.stats.aces || 0; if (n) x.xmult(1 + 0.05 * n); } },
+  lastcall:  { name: "Last Call", rarity: "R", price: 8, arch: "Scaling", desc: "Gains x0.25 mult for each round cleared using 2 hands or fewer.",
     stat: (ch) => `x${(1 + 0.25 * ((ch.st && ch.st.n) || 0)).toFixed(2)}`,
     onRoundEnd: (run, ch, usedPlays) => { if (usedPlays <= 2) { ch.st = ch.st || {}; ch.st.n = (ch.st.n || 0) + 1; } },
     after: (x, ch) => { const n = (ch.st && ch.st.n) || 0; if (n) x.xmult(1 + 0.25 * n); } },
+  // ---- Deck shaping
+  bouncer:   { name: "The Bouncer", rarity: "U", price: 6, arch: "Thin deck", desc: "+25 chips for each card removed from your deck this run.",
+    stat: (ch, run) => `+${25 * (run.stats.removed || 0)} chips`,
+    after: (x) => { const n = x.run.stats.removed || 0; if (n) x.chips(25 * n); } },
+  glasscutter: { name: "Glass Cutter", rarity: "U", price: 6, arch: "Enhancements", desc: "Glass cards never shatter and give x2.5 instead of x2." },
+  bottom:    { name: "Bottom Dealer", rarity: "R", price: 8, arch: "Low cards", desc: "Scored 2s to 5s trigger twice." },
+};
+const totalLevels = (run) => Object.values(run.levels || {}).reduce((s, v) => s + (v - 1), 0);
+/** Editions make a Character better on top of its own effect. */
+export const EDITIONS = {
+  foil:   { name: "Foil",   desc: "+50 chips", price: 2 },
+  holo:   { name: "Holo",   desc: "+10 mult",  price: 3 },
+  gilded: { name: "Gilded", desc: "x1.5 mult", price: 5 },
 };
 export const RARITY = { C: { name: "Common", w: 60 }, U: { name: "Uncommon", w: 32 }, R: { name: "Rare", w: 8 } };
 const hasChar = (run, id) => run.chars.some((c) => c.id === id);
 
 // ------------------------------------------------------------------ Tips & Tricks
 export const ITEMS = {};
-for (const t of HAND_ORDER) {
-  if (t === "five") continue;
-  ITEMS[`tip:${t}`] = { kind: "tip", hand: t, name: `${HANDS[t].name} Tip`, price: 3,
-    desc: `Level up ${HANDS[t].name}: +${HANDS[t].up[0]} chips, +${HANDS[t].up[1]} mult.` };
+for (const f of FAMILY_ORDER) {
+  const F = FAMILIES[f];
+  ITEMS[`tip:${f}`] = { kind: "tip", fam: f, name: `${F.name} Tip`, price: 3,
+    desc: `Level up ${F.name} (${F.hands.map((h) => HANDS[h].name).join(", ")}): +${F.up[0]} chips, +${F.up[1]} mult.` };
 }
 const TRICKS = {
   hearts:   { name: "Red Pen",    desc: "Up to 3 selected cards become ♥.", max: 3, suit: "H" },
@@ -251,8 +322,8 @@ const TRICKS = {
 for (const [k, t] of Object.entries(TRICKS)) ITEMS[`trick:${k}`] = { kind: "trick", trick: k, price: 3, min: 1, ...t };
 
 // ------------------------------------------------------------------ rounds
-export const STANDARD_TARGETS = [300, 700, 1400, 2600, 4500, 7000, 10000, 14000];
-export const QUICK_TARGETS = [300, 900, 2500, 6000, 12000];
+export const STANDARD_TARGETS = [300, 800, 2000, 4500, 9000, 18000, 34000, 65000];
+export const QUICK_TARGETS = [300, 1000, 3000, 8000, 20000];
 export const BASE_PAYOUT = [4, 5, 6, 5, 6, 7, 7, 8];
 export const TWISTS = {
   suit:      { name: "Cold Suit",     desc: (t) => `${SUIT_SYM[t.suit]} ${SUIT_NAME[t.suit]} score nothing this round.` },
@@ -261,9 +332,39 @@ export const TWISTS = {
   discards1: { name: "No Mulligans",  desc: () => "Only 1 discard this round." },
   faces:     { name: "Faceless",      desc: () => "Face cards score nothing this round." },
   small:     { name: "Tight Table",   desc: () => "Hand size is 7 this round." },
-  pairsout:  { name: "Odd Ones",      desc: () => "Pair and Two Pair score nothing this round." },
+  halfhand:  { name: "Light Hands",   desc: () => "Hands of 3 cards or fewer score half." },
 };
 export const HAND_SIZE = 8, PLAYS = 4, DISCARDS = 3, MAX_CHARS = 5, MAX_ITEMS = 2;
+
+/** House Perks: permanent upgrades, each bought once per run. One is offered in every shop. */
+export const PERKS = {
+  hands:    { name: "Extra Hand",     desc: "+1 hand every round.", price: 10 },
+  discards: { name: "Extra Discard",  desc: "+1 discard every round.", price: 8 },
+  seat:     { name: "Extra Seat",     desc: "+1 Character slot.", price: 12 },
+  bighand:  { name: "Bigger Hand",    desc: "Hold 9 cards instead of 8.", price: 10 },
+  discount: { name: "House Discount", desc: "Everything in the shop costs $1 less.", price: 8 },
+  vault:    { name: "The Vault",      desc: "Interest cap +$5.", price: 8 },
+  rerolls:  { name: "Reroll Deal",    desc: "Rerolls cost $2 less.", price: 6 },
+};
+/** Starting decks. `unlock` says how to earn one; Classic, Red and Blue are open from the start. */
+export const DECKS = {
+  classic: { name: "Classic Deck", desc: "The standard 52.", unlock: null },
+  red:     { name: "Red Deck",     desc: "+1 discard every round.", unlock: null },
+  blue:    { name: "Blue Deck",    desc: "+1 hand every round.", unlock: null },
+  gold:    { name: "Gold Deck",    desc: "Start with $10. Interest cap +$5.", unlock: "Reach round 5 in any run" },
+  twotone: { name: "Two-Tone Deck",desc: "Only ♥ and ♠, two of each card. Flushes everywhere.", unlock: "Win a Standard run" },
+  nofaces: { name: "No Faces Deck",desc: "No Jacks, Queens or Kings: 40 cards, all numbers and Aces.", unlock: "Win a Standard run on Red Stake" },
+};
+/** Stakes: harder settings unlocked one at a time by winning a Standard run on the one before. */
+export const STAKES = [
+  { name: "White Stake", desc: "The standard game." },
+  { name: "Red Stake",   desc: "Targets are 30% higher." },
+  { name: "Green Stake", desc: "Targets +30%, and 1 fewer discard each round." },
+  { name: "Black Stake", desc: "Targets +30%, 1 fewer discard, and $1 less for each round cleared." },
+  { name: "Gold Stake",  desc: "Targets +60%, 1 fewer discard, and $1 less for each round cleared." },
+];
+const stakeTargetMult = (stake) => (stake >= 5 ? 1.6 : stake >= 2 ? 1.3 : 1);
+const nice = (n) => { const m = Math.pow(10, Math.max(0, Math.floor(Math.log10(n)) - 1)); return Math.round(n / m) * m; };
 
 export function isHighRoller(run, round) {
   if (run.length === "quick") return round === 3 || round === 5;
@@ -271,10 +372,10 @@ export function isHighRoller(run, round) {
 }
 export function targetFor(run, round) {
   const list = run.length === "quick" ? QUICK_TARGETS : STANDARD_TARGETS;
-  if (round <= list.length) return list[round - 1];
-  let t = list[list.length - 1];
-  for (let r = list.length; r < round; r++) t *= 1.8;
-  return Math.round(t / 1000) * 1000;
+  let t;
+  if (round <= list.length) t = list[round - 1];
+  else { t = list[list.length - 1]; for (let r = list.length; r < round; r++) t *= 2.2; }
+  return nice(t * stakeTargetMult(run.stake || 1));
 }
 export function lastRound(run) { return run.endless ? Infinity : run.length === "quick" ? QUICK_TARGETS.length : STANDARD_TARGETS.length; }
 function twistFor(run, round) {
@@ -290,19 +391,36 @@ function twistFor(run, round) {
 }
 
 // ------------------------------------------------------------------ run
+/** Seat a new Character where it scores best: multipliers on the far right,
+ *  everyone else just left of the first multiplier. Existing order is kept. */
+export function addChar(run, id, ed = null) {
+  const ch = { id, st: {} };
+  if (ed) ch.ed = ed;
+  const firstX = run.chars.findIndex((c) => charKind(c) === "x");
+  if (charKind(ch) === "x" || firstX < 0) run.chars.push(ch);
+  else run.chars.splice(firstX, 0, ch);
+  const d = CHARACTERS[id];
+  if (d && d.onBuy) d.onBuy(run, ch);
+  return run.chars.indexOf(ch);
+}
+export const maxChars = (run) => MAX_CHARS + (hasPerk(run, "seat") ? 1 : 0);
+const hasPerk = (run, p) => (run.perks || []).includes(p);
+
 /**
  * opts: { seed, mode: 'free'|'daily', length: 'standard'|'quick', endless, startRound, money,
  *         sandbox, breakdown }
  */
 export function newRun(opts = {}) {
+  const deckId = DECKS[opts.deck] ? opts.deck : "classic";
   const run = {
-    v: 1, seed: opts.seed || randomSeed(), mode: opts.mode || "free",
+    v: 2, seed: opts.seed || randomSeed(), mode: opts.mode || "free",
     length: opts.length || "standard", endless: !!opts.endless,
     sandbox: !!opts.sandbox, breakdown: !!opts.breakdown,
-    round: Math.max(1, opts.startRound || 1), money: opts.money ?? 4,
-    cards: baseDeck(), deck: [], chars: [], items: [], levels: {},
+    stake: Math.max(1, Math.min(STAKES.length, opts.stake || 1)), deckId,
+    round: Math.max(1, opts.startRound || 1), money: opts.money ?? (deckId === "gold" ? 10 : 4),
+    cards: baseDeck(deckId), deck: [], chars: [], items: [], levels: {}, perks: [],
     stats: { removed: 0, aces: 0, tips: 0, plays: 0, best: null, rounds: [], hands: {}, copies: 0 },
-    phase: "pick", rnd: null, shop: null, over: null, pick: null,
+    phase: "pick", rnd: null, shop: null, over: null, pick: null, tipChoice: null,
   };
   run.deck = Object.keys(run.cards);
   const r = rng(run.seed, "pick");
@@ -315,7 +433,7 @@ export function newRun(opts = {}) {
 export function choosePick(run, idx) {
   if (run.phase !== "pick") return { error: "No pick now." };
   const id = run.pick[idx];
-  if (id) run.chars.push({ id, st: {} });
+  if (id) addChar(run, id);
   run.pick = null;
   startRound(run);
   return {};
@@ -323,14 +441,15 @@ export function choosePick(run, idx) {
 
 export function startRound(run) {
   const twist = twistFor(run, run.round);
-  const handSize = HAND_SIZE - (twist && twist.id === "small" ? 1 : 0);
-  let plays = PLAYS, discards = DISCARDS + (hasChar(run, "nephew") ? 1 : 0);
-  if (twist && twist.id === "plays3") plays = 3;
+  const handSize = HAND_SIZE + (hasPerk(run, "bighand") ? 1 : 0) - (twist && twist.id === "small" ? 1 : 0);
+  let plays = PLAYS + (hasChar(run, "nephew") ? 1 : 0) + (hasPerk(run, "hands") ? 1 : 0) + (run.deckId === "blue" ? 1 : 0);
+  let discards = DISCARDS + (hasPerk(run, "discards") ? 1 : 0) + (run.deckId === "red" ? 1 : 0) - ((run.stake || 1) >= 3 ? 1 : 0);
+  if (twist && twist.id === "plays3") plays = Math.min(plays, 3);
   if (twist && twist.id === "discards1") discards = Math.min(discards, 1);
   const order = shuffle(run.deck.slice().sort(), rng(run.seed, "draw", run.round));
   run.rnd = {
     target: targetFor(run, run.round), twist, handSize,
-    plays, discards, playsUsed: 0, score: 0,
+    plays, discards, discStart: discards, playsUsed: 0, score: 0,
     held: order.slice(0, handSize), pile: order.slice(handSize), log: [],
   };
   run.phase = "play";
@@ -367,6 +486,8 @@ export function scorePlay(run, ids, opts = {}) {
   const base = handValues(run, type);
   let chips = base.chips, mult = base.mult;
   const steps = [{ t: "base", type, chips, mult, level: base.level }];
+  const scoredLive = ev.scoring.map((id) => run.cards[id]).filter((c) => c && !c.stone && !debuffed(run, c));
+  const colours = new Set(scoredLive.filter((c) => c.upg !== "wild").map((c) => (c.s === "H" || c.s === "D" ? "red" : "black")));
   const out = { money: 0, broken: [], aces: 0 };
   const playIndex = R.playsUsed;
   const lastPlay = R.plays - R.playsUsed === 1;
@@ -376,6 +497,9 @@ export function scorePlay(run, ids, opts = {}) {
   const ctx = {
     run, type, lastPlay, pair: hasPair(live),
     faces: ev.scoring.map((id) => run.cards[id]).filter((c) => isFace(c) && !debuffed(run, c)).length,
+    facesHeld: R.held.filter((id) => !ids.includes(id) && run.cards[id] && isFace(run.cards[id]) && !debuffed(run, run.cards[id])).length,
+    oneColour: scoredLive.length >= 2 && colours.size <= 1,
+    discarded: R.discards < (R.discStart ?? R.discards),
     contains: (t) => containsSet.has(t),
     suitIs: (c, s) => suitsOf(c).includes(s),
     src: null,
@@ -393,7 +517,7 @@ export function scorePlay(run, ids, opts = {}) {
       if (k) steps.push({ t: "retrigger", src: { card: c.id }, chips, mult });
       ctx.src = { card: c.id };
       ctx.chips(c.stone ? 50 : cardChips(c.r));
-      if (c.upg === "glass") ctx.xmult(2);
+      if (c.upg === "glass") ctx.xmult(hasChar(run, "glasscutter") ? 2.5 : 2);
       if (c.upg === "lucky" && !opts.preview) {
         const r = rng(run.seed, "lucky", run.round, playIndex, c.id, k)();
         if (r < 0.2) ctx.mult(20);
@@ -411,14 +535,22 @@ export function scorePlay(run, ids, opts = {}) {
     if (!c || debuffed(run, c)) continue;
     if (c.upg === "steel") { ctx.src = { held: c.id }; ctx.xmult(1.5); }
   }
-  for (const { ch, i, def } of charsWith("after")) { ctx.src = { char: i }; def.after(ctx, ch); }
+  run.chars.forEach((ch, i) => {
+    const def = CHARACTERS[ch.id];
+    ctx.src = { char: i };
+    if (def && def.after) def.after(ctx, ch);
+    if (ch.ed === "foil") ctx.chips(50);
+    else if (ch.ed === "holo") ctx.mult(10);
+    else if (ch.ed === "gilded") ctx.xmult(1.5);
+  });
+  if (base.mastery > 1) { ctx.src = { mastery: familyOf(type) }; ctx.xmult(base.mastery); }
 
   let total = Math.floor(chips * mult);
   const t = R.twist;
   let zeroed = null;
   if (t && t.id === "firstzero" && playIndex === 0) zeroed = "House Cut";
-  if (t && t.id === "pairsout" && (type === "pair" || type === "twopair")) zeroed = "Odd Ones";
   if (zeroed) { total = 0; steps.push({ t: "zero", why: zeroed, chips, mult }); }
+  else if (t && t.id === "halfhand" && cards.length <= 3) { total = Math.floor(total / 2); steps.push({ t: "zero", why: "Light Hands: half", chips, mult, half: true }); }
   return { type, name: HANDS[type].name, scoring: ev.scoring, total, chips, mult, steps,
     broken: out.broken, aces: out.aces };
 }
@@ -481,13 +613,13 @@ function removeCard(run, id, countIt = true) {
 export function payoutFor(run) {
   const R = run.rnd;
   const lines = [];
-  const base = BASE_PAYOUT[Math.min(run.round, BASE_PAYOUT.length) - 1] + (run.round > BASE_PAYOUT.length ? 2 : 0);
+  const base = BASE_PAYOUT[Math.min(run.round, BASE_PAYOUT.length) - 1] + (run.round > BASE_PAYOUT.length ? 2 : 0) - ((run.stake || 1) >= 4 ? 1 : 0);
   lines.push({ label: isHighRoller(run, run.round) ? "High Roller cleared" : "Round cleared", amt: base });
   const unused = R.plays - R.playsUsed;
-  if (unused > 0) lines.push({ label: `${unused} unused play${unused > 1 ? "s" : ""}`, amt: unused });
+  if (unused > 0) lines.push({ label: `${unused} unused hand${unused > 1 ? "s" : ""}`, amt: unused });
   const gold = R.held.filter((id) => run.cards[id] && run.cards[id].upg === "gold").length;
   if (gold) lines.push({ label: `${gold} Gold card${gold > 1 ? "s" : ""} held`, amt: 3 * gold });
-  const cap = 5 + (hasChar(run, "loanshark") ? 5 : 0);
+  const cap = 5 + (hasPerk(run, "vault") ? 5 : 0) + (run.deckId === "gold" ? 5 : 0);
   const interest = Math.min(cap, Math.floor(Math.max(0, run.money) / 5));
   if (interest) lines.push({ label: `Interest (cap $${cap})`, amt: interest });
   for (const ch of run.chars) {
@@ -497,23 +629,41 @@ export function payoutFor(run) {
   return lines;
 }
 
-/** The hand played most this round (ties: the later one). */
-export function houseTipHand(run) {
+/** The hand family played most this round (ties: the later one). */
+export function houseTipFamily(run) {
   const n = {}; let best = null;
-  for (const l of run.rnd.log) if (l.a === "play" && l.type) { n[l.type] = (n[l.type] || 0) + 1; if (!best || n[l.type] >= n[best]) best = l.type; }
+  for (const l of run.rnd.log) if (l.a === "play" && l.type) {
+    const f = familyOf(l.type);
+    n[f] = (n[f] || 0) + 1; if (!best || n[f] >= n[best]) best = f;
+  }
   return best;
+}
+/** After a round the house offers 3 families to level: the one you played most, plus two others. */
+function makeTipChoice(run) {
+  const most = houseTipFamily(run) || "pairs";
+  const others = shuffle(FAMILY_ORDER.filter((f) => f !== most && f !== "high"), rng(run.seed, "housetip", run.round));
+  return [most, others[0], others[1]];
+}
+export function chooseTip(run, idx) {
+  if (!run.tipChoice) return { error: "No tip to choose." };
+  const f = run.tipChoice[idx]; if (!f) return { error: "Pick one." };
+  run.tipChoice = null;
+  run.stats.tips++;
+  const res = levelUp(run, f);
+  run.lastTip = res;
+  return res;
 }
 function endRound(run) {
   const R = run.rnd;
-  const tip = houseTipHand(run);
-  if (tip) { run.levels[tip] = (run.levels[tip] || 1) + 1; run.lastTip = { hand: tip, level: run.levels[tip] }; }
   const lines = payoutFor(run);
   const total = lines.reduce((s, l) => s + l.amt, 0);
   run.money += total;
   run.chars.forEach((ch) => { const d = CHARACTERS[ch.id]; if (d && d.onRoundEnd) d.onRoundEnd(run, ch, R.playsUsed); });
   run.stats.rounds.push({ round: run.round, score: R.score, target: R.target, plays: R.playsUsed });
   run.lastPayout = { lines, total };
+  run.lastTip = null;
   if (run.round >= lastRound(run)) { run.phase = "won"; run.over = { won: true, round: run.round }; return; }
+  run.tipChoice = makeTipChoice(run);
   run.phase = "shop";
   run.shop = makeShop(run);
 }
@@ -559,13 +709,16 @@ function rollOffer(run, r, taken) {
     if (pool.length) {
       const id = pool[Math.floor(r() * pool.length)];
       taken.add(id);
-      return { kind: "char", id, price: CHARACTERS[id].price };
+      const e = r(), boost = Math.min(0.06, run.round * 0.006);
+      const ed = e < 0.02 + boost * 0.4 ? "gilded" : e < 0.06 + boost * 0.8 ? "holo" : e < 0.13 + boost ? "foil" : null;
+      return { kind: "char", id, ed, price: priceOf(run, CHARACTERS[id].price + (ed ? EDITIONS[ed].price : 0)) };
     }
   }
   const pool = Object.keys(ITEMS).filter((k) => ITEMS[k].kind === (kind === "char" ? "tip" : kind));
   const id = pool[Math.floor(r() * pool.length)];
-  return { kind: "item", id, price: ITEMS[id].price };
+  return { kind: "item", id, price: priceOf(run, ITEMS[id].price) };
 }
+const priceOf = (run, p) => Math.max(1, p - (hasPerk(run, "discount") ? 1 : 0));
 function rollPack(run, r) {
   const ups = ["gold", "glass", "steel", "lucky", "wild", "stone", null, null];
   const cards = [];
@@ -574,15 +727,28 @@ function rollPack(run, r) {
     const upg = ups[Math.floor(r() * ups.length)];
     cards.push({ r: rank, s, upg, stone: upg === "stone" || undefined });
   }
-  return { price: 4, cards, taken: false };
+  return { price: priceOf(run, 4), cards, taken: false };
+}
+function rollTipPack(run, r) {
+  const fams = shuffle(FAMILY_ORDER.slice(), r).slice(0, 3);
+  return { price: priceOf(run, 4), fams, taken: false };
+}
+function rollPerk(run, r) {
+  const pool = Object.keys(PERKS).filter((k) => !hasPerk(run, k));
+  if (!pool.length) return null;
+  const id = pool[Math.floor(r() * pool.length)];
+  return { id, price: priceOf(run, PERKS[id].price), sold: false };
 }
 function makeShop(run, rerolls = 0) {
   const r = rng(run.seed, "shop", run.round, rerolls);
   const taken = new Set();
+  const keep = rerolls && run.shop;
   return {
     offers: [0, 1, 2, 3].map(() => rollOffer(run, r, taken)),
-    pack: rerolls ? (run.shop && run.shop.pack) : rollPack(run, r),
-    rerolls, rerollCost: 5 + rerolls,
+    pack: keep ? run.shop.pack : rollPack(run, r),
+    tippack: keep ? run.shop.tippack : rollTipPack(run, r),
+    perk: keep ? run.shop.perk : rollPerk(run, rng(run.seed, "perk", run.round)),
+    rerolls, rerollCost: Math.max(1, 5 + rerolls - (hasPerk(run, "rerolls") ? 2 : 0)),
   };
 }
 
@@ -591,10 +757,10 @@ export function buy(run, idx) {
   const o = S.offers[idx];
   if (!o || o.sold) return { error: "Already sold." };
   if (!run.sandbox && run.money < o.price) return { error: "Not enough money." };
-  if (o.kind === "char" && run.chars.length >= MAX_CHARS) return { error: "Character slots are full. Sell one first." };
+  if (o.kind === "char" && run.chars.length >= maxChars(run)) return { error: "Character slots are full. Sell one first." };
   if (o.kind === "item" && run.items.length >= MAX_ITEMS) return { error: "Item slots are full. Use one first." };
   if (!run.sandbox) run.money -= o.price;
-  if (o.kind === "char") run.chars.push({ id: o.id, st: {} });
+  if (o.kind === "char") addChar(run, o.id, o.ed || null);
   else run.items.push(o.id);
   o.sold = true;
   return {};
@@ -617,6 +783,28 @@ function addCard(run, c) {
   run.deck.push(id);
   return id;
 }
+export function buyTipPack(run, idx) {
+  const S = run.shop; if (!S || !S.tippack) return { error: "No Tip pack." };
+  const P = S.tippack;
+  if (P.taken) return { error: "Already opened." };
+  if (!run.sandbox && run.money < P.price) return { error: "Not enough money." };
+  const f = P.fams[idx]; if (!f) return { error: "Pick a hand." };
+  if (!run.sandbox) run.money -= P.price;
+  P.taken = true;
+  run.stats.tips++;
+  return levelUp(run, f);
+}
+export function buyPerk(run) {
+  const S = run.shop; if (!S || !S.perk) return { error: "No perk today." };
+  const P = S.perk;
+  if (P.sold) return { error: "Already bought." };
+  if (!run.sandbox && run.money < P.price) return { error: "Not enough money." };
+  if (!run.sandbox) run.money -= P.price;
+  run.perks = run.perks || [];
+  run.perks.push(P.id);
+  P.sold = true;
+  return { perk: P.id };
+}
 export function reroll(run) {
   const S = run.shop; if (!S) return { error: "The shop is closed." };
   if (!run.sandbox && run.money < S.rerollCost) return { error: "Not enough money." };
@@ -624,7 +812,7 @@ export function reroll(run) {
   run.shop = makeShop(run, S.rerolls + 1);
   return {};
 }
-export const sellPrice = (ch) => Math.max(1, Math.floor(CHARACTERS[ch.id].price / 2));
+export const sellPrice = (ch) => Math.max(1, Math.floor((CHARACTERS[ch.id].price + (ch.ed ? EDITIONS[ch.ed].price : 0)) / 2));
 export function sell(run, idx) {
   const ch = run.chars[idx]; if (!ch) return { error: "No Character there." };
   run.money += sellPrice(ch);
@@ -649,10 +837,9 @@ export function useItem(run, idx, ids = []) {
   const key = run.items[idx]; if (!key) return { error: "No item there." };
   const it = ITEMS[key];
   if (it.kind === "tip") {
-    run.levels[it.hand] = (run.levels[it.hand] || 1) + 1;
     run.stats.tips++;
     run.items.splice(idx, 1);
-    return { leveled: it.hand, level: run.levels[it.hand] };
+    return levelUp(run, it.fam);
   }
   if (run.phase !== "play") return { error: "Use Tricks during a round, on cards in your hand." };
   const min = it.min || 1;
@@ -670,8 +857,8 @@ export function useItem(run, idx, ids = []) {
 
 // ------------------------------------------------------------------ sandbox (Free Run testing)
 export function sandboxAddChar(run, id) {
-  if (!CHARACTERS[id] || hasChar(run, id) || run.chars.length >= MAX_CHARS) return { error: "Can't add that." };
-  run.chars.push({ id, st: {} }); return {};
+  if (!CHARACTERS[id] || hasChar(run, id) || run.chars.length >= maxChars(run)) return { error: "Can't add that." };
+  addChar(run, id); return {};
 }
 export function sandboxAddItem(run, id) {
   if (!ITEMS[id] || run.items.length >= MAX_ITEMS) return { error: "Item slots are full." };
@@ -708,34 +895,63 @@ export function sortHeld(run, by) {
 }
 // Order only matters between Characters that add mult after the cards (+) and those
 // that multiply it after the cards (x): adders should sit to the left of multipliers.
-export const XMULT_AFTER = new Set(["pitboss", "nightowl", "counter", "lastcall", "duchess", "syndicate", "conductor", "royals"]);
+export const XMULT_AFTER = new Set(["pitboss", "nightowl", "purist", "counter", "lastcall", "duchess", "matchmaker", "heiress",
+  "syndicate", "bookie", "godfather", "marathoner", "conductor", "climber", "royals", "courtier", "tycoon"]);
 export const ADDMULT_AFTER = new Set(["regular", "tailor", "twins", "shooter", "hotstreak", "banker", "collector"]);
-export const charKind = (id) => (XMULT_AFTER.has(id) ? "x" : ADDMULT_AFTER.has(id) ? "+" : "card");
+/** "x" multiplies after the cards, "+" adds mult after the cards, "card" scores as cards are counted.
+ *  A Gilded edition makes anyone a multiplier; Holo makes anyone an adder. Accepts an id or a seat. */
+export function charKind(ch) {
+  const id = typeof ch === "string" ? ch : ch.id, ed = typeof ch === "string" ? null : ch.ed;
+  if (XMULT_AFTER.has(id) || ed === "gilded") return "x";
+  if (ADDMULT_AFTER.has(id) || ed === "holo") return "+";
+  return "card";
+}
 /** The first multiplier sitting left of an adder, or null when the order is already best. */
 export function orderProblem(run) {
-  const ids = run.chars.map((c) => c.id);
-  for (let i = 0; i < ids.length; i++) {
-    if (!XMULT_AFTER.has(ids[i])) continue;
-    const j = ids.findIndex((id, k) => k > i && ADDMULT_AFTER.has(id));
+  const k = run.chars.map(charKind);
+  for (let i = 0; i < k.length; i++) {
+    if (k[i] !== "x") continue;
+    const j = k.findIndex((v, n) => n > i && v === "+");
     if (j > i) return { x: i, add: j };
   }
   return null;
 }
-/** Move every after-multiplier to the right, keeping everything else in order. */
+/** Move every multiplier to the right, keeping everything else in order. */
 export function bestOrder(run) {
-  run.chars = [...run.chars.filter((c) => !XMULT_AFTER.has(c.id)), ...run.chars.filter((c) => XMULT_AFTER.has(c.id))];
+  run.chars = [...run.chars.filter((c) => charKind(c) !== "x"), ...run.chars.filter((c) => charKind(c) === "x")];
   return {};
 }
 export function charStat(run, ch) { const d = CHARACTERS[ch.id]; return d && d.stat ? d.stat(ch, run) : ""; }
 
 // ------------------------------------------------------------------ bot (simulator + future seats)
 const ARCH_PREF = {
-  flush: ["duchess", "florist", "jeweller", "groundskeeper", "undertaker", "tailor", "shortdeck", "nightowl", "regular"],
-  sets: ["syndicate", "twins", "pitboss", "landlord", "nightowl", "regular", "stack", "hotstreak"],
-  faces: ["royals", "sharp", "society", "tipjar", "regular", "nightowl", "pitboss"],
-  econ: ["banker", "loanshark", "tipjar", "regular", "nightowl", "counter", "lastcall"],
+  flush: ["heiress", "duchess", "matchmaker", "florist", "jeweller", "groundskeeper", "undertaker", "tailor", "shortdeck", "nightowl", "regular", "collector"],
+  sets: ["godfather", "syndicate", "bookie", "twins", "pitboss", "landlord", "nightowl", "purist", "regular", "stack", "hotstreak", "collector"],
+  faces: ["society", "royals", "courtier", "sharp", "tipjar", "regular", "nightowl", "pitboss", "purist"],
+  econ: ["tycoon", "banker", "loanshark", "tipjar", "regular", "nightowl", "counter", "lastcall", "hotstreak"],
 };
+const ARCH_FAM = { flush: "flushes", sets: "sets", faces: "pairs", econ: "pairs" };
 export function botArch(run) { return Object.keys(ARCH_PREF)[Math.floor(rng(run.seed, "arch")() * 4)]; }
+
+/** The family played most across the whole run (for bots choosing what to level). */
+function houseTipFamilyAll(run) {
+  const n = {}; let best = null;
+  for (const [t, k] of Object.entries(run.stats.hands)) { const f = familyOf(t); n[f] = (n[f] || 0) + k; if (f !== "high" && (!best || n[f] > n[best])) best = f; }
+  return best;
+}
+/** Bring a saved run from an older version up to date. */
+export function migrate(run) {
+  if (!run || run.v >= 2) return run;
+  const old = run.levels || {};
+  run.levels = {};
+  for (const [h, lv] of Object.entries(old)) { if (HANDS[h]) { const f = familyOf(h); run.levels[f] = Math.max(run.levels[f] || 1, lv); } }
+  run.items = (run.items || []).map((k) => { if (!k.startsWith("tip:") || ITEMS[k]) return k; const h = k.slice(4); return HANDS[h] ? `tip:${familyOf(h)}` : null; }).filter(Boolean);
+  run.perks = run.perks || []; run.deckId = run.deckId || "classic"; run.stake = run.stake || 1; run.tipChoice = null;
+  if (run.rnd && run.rnd.discStart == null) run.rnd.discStart = run.rnd.discards;
+  if (run.shop && !run.shop.tippack) { const r = rng(run.seed, "migrate", run.round); run.shop.tippack = rollTipPack(run, r); run.shop.perk = rollPerk(run, r); }
+  run.v = 2;
+  return run;
+}
 
 /** One bot decision. Returns the action taken (for logs). */
 export function botStep(run, arch = "sets", level = "medium") {
@@ -772,19 +988,31 @@ export function botStep(run, arch = "sets", level = "medium") {
     if (!toss.length) { play(run, best.ids); return { a: "play", ...best }; }
     discard(run, toss); return { a: "discard", ids: toss };
   }
+  if (run.phase === "shop" && run.tipChoice) {
+    // take the family we actually play, else the archetype's family
+    const i = run.tipChoice.indexOf(houseTipFamilyAll(run) || ARCH_FAM[arch]);
+    chooseTip(run, Math.max(0, i)); return { a: "housetip" };
+  }
   if (run.phase === "shop") {
     const S = run.shop, pref = ARCH_PREF[arch];
+    const want = houseTipFamilyAll(run) || ARCH_FAM[arch];
+    if (S.perk && !S.perk.sold && ["hands", "discards", "seat", "bighand"].includes(S.perk.id) && run.money - S.perk.price >= (level === "hard" ? 4 : 0) && run.round >= 2) {
+      buyPerk(run); return { a: "perk" };
+    }
+    if (S.tippack && !S.tippack.taken && S.tippack.fams.includes(want) && run.money - S.tippack.price >= 6) {
+      buyTipPack(run, S.tippack.fams.indexOf(want)); return { a: "tippack" };
+    }
     const keepMoney = level === "hard" && run.round >= 3 ? 5 : 0;
     // buy characters in our preference list, best first
     const offers = S.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold);
     offers.sort((a, b) => score(b.o) - score(a.o));
     function score(o) {
-      if (o.kind === "char") { const p = pref.indexOf(o.id); return p >= 0 ? 100 - p : CHARACTERS[o.id].rarity === "R" ? 60 : 20; }
+      if (o.kind === "char") { const p = pref.indexOf(o.id); return (p >= 0 ? 100 - p : CHARACTERS[o.id].rarity === "R" ? 60 : 20) + (o.ed === "gilded" ? 30 : o.ed ? 12 : 0); }
       return ITEMS[o.id].kind === "tip" ? 40 : 0;
     }
     for (const { o, i } of offers) {
       if (score(o) < 20) continue;
-      if (o.kind === "char" && run.chars.length >= MAX_CHARS) {
+      if (o.kind === "char" && run.chars.length >= maxChars(run)) {
         // replace the weakest if this is better
         const worst = run.chars.map((c, j) => ({ j, s: score({ kind: "char", id: c.id }) })).sort((a, b) => a.s - b.s)[0];
         if (worst.s + 10 < score(o)) sell(run, worst.j); else continue;

@@ -64,14 +64,14 @@ t("pair score", () => {
 });
 t("levels", () => {
   const { run, ids } = runWith("AS AH");
-  run.levels.pair = 2; // 25 chips, 3 mult → (25+22)*3 = 141
+  run.levels.pairs = 2; // 25 chips, 3 mult → (25+22)*3 = 141
   assert.equal(L.scorePlay(run, ids).total, 141);
 });
 t("characters in order: +mult before xMult beats after", () => {
   const a = runWith("AS AH", ["regular", "pitboss"]);
   const b = runWith("AS AH", ["pitboss", "regular"]);
-  assert.equal(L.scorePlay(a.run, a.ids).total, 32 * (2 + 4) * 2);
-  assert.equal(L.scorePlay(b.run, b.ids).total, 32 * (2 * 2 + 4));
+  assert.equal(L.scorePlay(a.run, a.ids).total, Math.floor(32 * (2 + 4) * 1.5));
+  assert.equal(L.scorePlay(b.run, b.ids).total, Math.floor(32 * (2 * 1.5 + 4)));
 });
 t("suit characters, face characters", () => {
   const { run, ids } = runWith("2H 7H 9H JH KH", ["florist", "society"]);
@@ -136,7 +136,7 @@ t("discards draw back up, tip jar pays", () => {
   run.rnd.pile = ["2S", "3S", "4S"].map((id) => { run.cards[id] = { id, r: +id[0], s: "S" }; return id; });
   const m = run.money;
   L.discard(run, run.rnd.held.slice(0, 3));
-  assert.equal(run.money, m + 3);
+  assert.equal(run.money, m + 6);
   assert.equal(run.rnd.held.length, 8);
   assert.equal(run.rnd.discards, 2);
 });
@@ -153,12 +153,12 @@ t("shop: buy, sell, reroll, items, pack", () => {
 });
 t("tricks change cards; tips level hands", () => {
   const run = NR({ seed: "TRICK" });
-  run.items = ["trick:hearts", "tip:pair"];
+  run.items = ["trick:hearts", "tip:pairs"];
   const ids = run.rnd.held.slice(0, 3);
   assert.ok(!L.useItem(run, 0, ids).error);
   ids.forEach((id) => assert.equal(run.cards[id].s, "H"));
   L.useItem(run, 0);
-  assert.equal(run.levels.pair, 2);
+  assert.equal(run.levels.pairs, 2);
   run.items = ["trick:burn"];
   const n = run.deck.length;
   L.useItem(run, 0, run.rnd.held.slice(0, 2));
@@ -187,6 +187,76 @@ t("order problems and best order", () => {
   L.bestOrder(run);
   assert.deepEqual(run.chars.map((c) => c.id), ["florist", "regular", "pitboss"]);
   assert.equal(L.orderProblem(run), null);
+});
+t("new regulars are seated in the best spot", () => {
+  const run = NR({ seed: "SEAT" });
+  L.addChar(run, "pitboss"); L.addChar(run, "regular"); L.addChar(run, "florist"); L.addChar(run, "nightowl"); L.addChar(run, "twins");
+  assert.deepEqual(run.chars.map((c) => c.id), ["regular", "florist", "twins", "pitboss", "nightowl"]);
+  assert.equal(L.orderProblem(run), null);
+});
+t("families: Pair and Two Pair level together; Straight Flush uses both", () => {
+  const run = NR({ seed: "FAM" });
+  L.levelUp(run, "pairs", 2);
+  assert.equal(L.handValues(run, "pair").chips, 10 + 30);
+  assert.equal(L.handValues(run, "twopair").mult, 2 + 2);
+  L.levelUp(run, "straights"); L.levelUp(run, "flushes");
+  const sf = L.handValues(run, "sflush");
+  assert.equal(sf.chips, 100 + 30 + 20);
+});
+t("mastery multiplies from level 3", () => {
+  const { run, ids } = runWith("AS AH");
+  const plain = L.scorePlay(run, ids).total;
+  const up = L.levelUp(run, "pairs", 2);
+  assert.equal(up.mastered, 1.5);
+  const hv = L.handValues(run, "pair");
+  assert.equal(L.scorePlay(run, ids).total, Math.floor((hv.chips + 22) * hv.mult * 1.5));
+  assert.ok(L.scorePlay(run, ids).steps.some((s) => s.src && s.src.mastery));
+  assert.ok(plain < L.scorePlay(run, ids).total);
+});
+t("house tip: choose 1 of 3 after a round", () => {
+  const run = NR({ seed: "TIPC" });
+  run.rnd.target = 1;
+  L.play(run, run.rnd.held.slice(0, 1));
+  assert.equal(run.tipChoice.length, 3);
+  assert.equal(new Set(run.tipChoice).size, 3);
+  const f = run.tipChoice[1];
+  const r = L.chooseTip(run, 1);
+  assert.equal(r.family, f);
+  assert.equal(run.levels[f], 2);
+  assert.equal(run.tipChoice, null);
+});
+t("perks, tip packs and editions", () => {
+  const run = NR({ seed: "PERK", money: 200 });
+  run.rnd.target = 1; L.play(run, run.rnd.held.slice(0, 1));
+  const perk = run.shop.perk.id;
+  assert.ok(!L.buyPerk(run).error);
+  assert.ok(run.perks.includes(perk));
+  const f = run.shop.tippack.fams[0];
+  L.buyTipPack(run, 0);
+  assert.equal(run.levels[f], 2);
+  run.perks = ["hands", "discards", "bighand", "seat"];
+  L.nextRound(run);
+  assert.equal(run.rnd.plays, 5); assert.equal(run.rnd.discards, 4); assert.equal(run.rnd.held.length, 9);
+  assert.equal(L.maxChars(run), 6);
+  run.chars = [{ id: "stack", st: {}, ed: "gilded" }, { id: "regular", st: {} }];
+  assert.deepEqual(L.orderProblem(run), { x: 0, add: 1 });
+});
+t("decks and stakes", () => {
+  assert.equal(L.newRun({ seed: "D", deck: "nofaces" }).deck.length, 40);
+  const two = L.newRun({ seed: "D", deck: "twotone" });
+  assert.equal(two.deck.length, 52);
+  assert.ok(two.deck.every((id) => two.cards[id].s === "H" || two.cards[id].s === "S"));
+  const red = NR({ seed: "D", deck: "red" }); assert.equal(red.rnd.discards, 4);
+  const g = NR({ seed: "D", stake: 3 }); assert.equal(g.rnd.discards, 2);
+  assert.ok(L.targetFor(g, 1) > L.targetFor(NR({ seed: "D" }), 1));
+});
+t("loan shark pays on hire; old saves migrate", () => {
+  const run = NR({ seed: "LS" }); const m = run.money;
+  L.addChar(run, "loanshark"); assert.equal(run.money, m + 12);
+  const old = { v: 1, seed: "X", levels: { pair: 3, twopair: 2, flush: 2 }, items: ["tip:twopair", "trick:copy"], round: 2, rnd: { discards: 3 }, stats: { hands: {} }, chars: [] };
+  L.migrate(old);
+  assert.equal(old.levels.pairs, 3); assert.equal(old.levels.flushes, 2);
+  assert.deepEqual(old.items, ["tip:pairs", "trick:copy"]);
 });
 t("every character has valid fields", () => {
   for (const [id, c] of Object.entries(L.CHARACTERS)) {
