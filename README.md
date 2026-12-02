@@ -4,6 +4,7 @@ Multiplayer browser games for friends. Static site on GitHub Pages + Firebase Re
 
 - `index.html` — home page / game grid
 - `shared/` — Firebase config, lobby system (`room.js`), styles
+- `backroom/` — Back Room, a solo poker roguelike (Free Run + Daily); `logic.js` rules, `tools/test.mjs` tests, `tools/sim.mjs` balance simulator
 - `yahtzee/`, `durak/`, `phillydeal/`, `war/`, `uno/`, `dicechess/`, `wordshake/`, `connect4/`, `backgammon/` — each game: `logic.js` = pure rules + bot, `game.js` = UI
 - `database.rules.json` — paste into Firebase → Realtime Database → Rules
 
