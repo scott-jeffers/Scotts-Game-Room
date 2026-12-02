@@ -12,6 +12,18 @@ const RULES = `<h2>🔠 How to play Word Shake</h2>
   <li><b>Scoring:</b> 3–4 letters 1 · 5 letters 2 · 6 letters 3 · 7 letters 5 · 8+ letters 11.</li>
   <li><b>Classic rule:</b> if two or more players find the same word, it's crossed out and nobody scores it. Hunt for the words others miss!</li>
   <li>Scores add up across rounds. Tap any word on the results screen to see where it was hiding.</li>
+</ul>
+<h3>⚔️ Battle Royale</h3>
+<ul>
+  <li>One shared pool of words. The <b>first</b> player to find a word claims it — it's gone for everyone else.</li>
+  <li>Every claim scores (no crossing out). Grab the long ones before anyone else does!</li>
+</ul>
+<h3>💀 Last Word Standing</h3>
+<ul>
+  <li>Take turns. On your turn, find one word nobody has played yet before your clock runs out.</li>
+  <li>Can't find one? You're out. The last player still standing wins the round.</li>
+  <li>The turn clock starts at 20 seconds (12 on Speed) and gets a second shorter every lap.</li>
+  <li>Playing solo? See how many words you can chain before you get stuck.</li>
 </ul>`;
 
 // ---------- server clock (so every phone agrees on the timer) ----------
@@ -106,9 +118,17 @@ const me = () => (C && !C.spectator && S && S.order.includes(C.uid) ? C.uid : nu
 const label = (t) => (t === "qu" ? "Qu" : t.toUpperCase());
 const shortName = (u) => esc((S.names[u] || "?").replace(/^🤖\s*/, ""));
 const isBot = (u) => !!(S.bots && S.bots[u]);
+const isRoyale = () => !!S && S.mode === "royale";
+const isTurns = () => !!S && S.mode === "turns";
+const shared = () => isRoyale() || isTurns(); // one pool of words for the whole table
+const myTurn = () => isTurns() && !!me() && S.phase === "play" && S.turn === me();
+const COLORS = ["#ffc145", "#4fd1ff", "#ff7ab6", "#8be36b", "#b28bff", "#ff9f43"];
+const colorOf = (u) => COLORS[Math.max(0, S.order.indexOf(u)) % COLORS.length];
 const canPlay = () => {
   const t = now();
-  return me() && S.phase === "play" && t >= S.startAt && t <= S.endAt && ui && ui.mode === "play";
+  if (!me() || S.phase !== "play" || t < S.startAt || !ui || ui.mode !== "play") return false;
+  if (isTurns()) return S.turn === me() && t <= S.turnEnd && !ui.pending;
+  return t <= S.endAt;
 };
 
 startRoom({
@@ -119,9 +139,11 @@ startRoom({
   maxPlayers: 6,
   rules: RULES,
   options: [
+    { key: "mode", label: "Game mode", help: "Classic: everyone hunts alone. Battle Royale: first to find a word claims it. Last Word Standing: take turns — stuck means you're out.",
+      choices: [{ v: "classic", label: "🔠 Classic" }, { v: "royale", label: "⚔️ Battle Royale" }, { v: "turns", label: "💀 Last Word Standing" }] },
     { key: "big", label: "Big board (5×5)", help: "More letters, more words. Words need 4+ letters." },
-    { key: "speed", label: "Speed round (1:30)", help: "Half the time. Frantic." },
-    { key: "keepShared", label: "Shared words still score", help: "Friendlier: words several players found aren't crossed out." },
+    { key: "speed", label: "Speed round", help: "1:30 rounds instead of 3:00 (12-second turns in Last Word Standing). Frantic." },
+    { key: "keepShared", label: "Shared words still score", help: "Classic mode only. Friendlier: words several players found aren't crossed out." },
   ],
   newState: (players, options) => L.newState(players, options, now(), goodBoard(options && options.big ? 5 : 4)),
   botMove: () => undefined, // bots play in real time from the loop below
@@ -148,9 +170,9 @@ function buildPlay(el) {
   trace = []; typed = ""; tracing = false;
   const landed = t >= S.startAt;
   el.innerHTML = `
-    <div class="screen ws">
+    <div class="screen ws ws-${S.mode}">
       <div class="ws-players"></div>
-      <div class="ws-timer"><div class="bar"><i></i></div><span class="clock">${clock(S.duration * 1000)}</span></div>
+      <div class="ws-timer"><div class="bar"><i></i></div><span class="clock">${clock((isTurns() ? S.turnSecs : S.duration) * 1000)}</span></div>
       <div class="ws-word"><span class="txt"></span></div>
       <div class="ws-boardwrap">
         <div class="ws-board ${landed ? "" : "shaking"}" style="--n:${n}">
@@ -161,7 +183,7 @@ function buildPlay(el) {
         </div>
       </div>
       <div class="ws-found">
-        <div class="head"><b class="nw">0 words</b><span class="pts"></span></div>
+        <div class="head"><b class="nw">0 words</b><span class="pts"></span>${isTurns() ? `<button class="ghost small giveup" hidden>🏳️ I'm stuck</button>` : ""}</div>
         <div class="chips"></div>
       </div>
     </div>`;
@@ -174,7 +196,8 @@ function buildPlay(el) {
     bar: root.querySelector(".ws-timer"), fill: root.querySelector(".ws-timer i"), clock: root.querySelector(".ws-timer .clock"),
     count: root.querySelector(".ws-count"), players: root.querySelector(".ws-players"),
     chips: root.querySelector(".chips"), nw: root.querySelector(".nw"), pts: root.querySelector(".pts"),
-    chipSet: new Set(), counts: {},
+    chipSet: new Set(), counts: {}, pending: false, turnKey: null, outN: null,
+    giveup: root.querySelector(".giveup"),
   };
   // keep the board square and as big as the space allows
   const wrap = ui.wrap, board = ui.board;
@@ -183,8 +206,13 @@ function buildPlay(el) {
   ro.observe(wrap); fit();
 
   // existing words (e.g. after a reload), oldest first so the newest ends on top
-  const f = (me() && S.found[me()]) || {};
-  Object.keys(f).sort((a, b) => f[a] - f[b]).forEach((w) => addChip(w, false));
+  if (shared()) claimsInOrder().forEach(({ w, u }) => addChip(w, false, u));
+  else { const f = (me() && S.found[me()]) || {}; Object.keys(f).sort((a, b) => f[a] - f[b]).forEach((w) => addChip(w, false)); }
+  if (ui.giveup) ui.giveup.addEventListener("click", () => {
+    if (!myTurn()) return;
+    ui.giveup.disabled = true;
+    C.act((st) => L.forfeit(L.normalize(st), C.uid, now())).catch(console.error).finally(() => { if (ui.giveup) ui.giveup.disabled = false; });
+  });
   updateFoundHead();
   idleWord();
 
@@ -195,44 +223,139 @@ function buildPlay(el) {
   ui.board.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
+/** Every claimed word, oldest first: [{ w, u, at }] */
+function claimsInOrder() {
+  return Object.entries(S.claims || {}).map(([w, u]) => ({ w, u, at: ((S.found[u] || {})[w]) ?? 0 })).sort((a, b) => a.at - b.at);
+}
+
 function updatePlay() {
+  if (isTurns()) return updateTurns();
   // merge words the server knows about (e.g. saved from another tab)
   const f = (me() && S.found[me()]) || {};
-  for (const w of Object.keys(f)) if (!mine.has(w)) { mine.add(w); addChip(w, false); }
+  for (const w of Object.keys(f)) if (!mine.has(w)) { mine.add(w); if (!shared()) addChip(w, false); }
+  if (isRoyale()) {
+    // words other players just grabbed: add them to the feed, and flash them on the board
+    for (const { w, u } of claimsInOrder()) if (!ui.chipSet.has(w)) {
+      addChip(w, true, u);
+      if (u !== me()) { snipeFlash(w, u); tone(520, 0.06, "sine", 0.05); }
+    }
+  }
   updateFoundHead();
   // player strip with live word counts
   const online = Object.fromEntries(C.players.map((p) => [p.uid, p.online || p.bot]));
   ui.players.innerHTML = S.order.map((u) => {
-    const cnt = u === me() ? mine.size : Object.keys(S.found[u] || {}).length;
+    const ws = u === me() ? [...mine] : Object.keys(S.found[u] || {});
+    const cnt = isRoyale() ? ws.reduce((t, w) => t + L.pointsFor(w), 0) : ws.length;
+    const unit = isRoyale() ? (cnt === 1 ? "pt" : "pts") : (cnt === 1 ? "word" : "words");
     const bump = ui.counts[u] != null && cnt > ui.counts[u];
     ui.counts[u] = cnt;
-    return `<div class="wp ${u === C.uid ? "me" : ""} ${online[u] === false ? "offline" : ""}">
+    return `<div class="wp ${u === C.uid ? "me" : ""} ${online[u] === false ? "offline" : ""}" style="--pc:${colorOf(u)}">
       <span class="nm">${isBot(u) ? "🤖 " : ""}${shortName(u)}</span>
-      <span class="ct ${bump ? "bump" : ""}">${cnt}<small> ${cnt === 1 ? "word" : "words"}</small></span></div>`;
+      <span class="ct ${bump ? "bump" : ""}">${cnt}<small> ${unit}</small></span></div>`;
   }).join("");
 }
 
 function updateFoundHead() {
+  if (isTurns()) {
+    const n = Object.keys(S.claims).length;
+    ui.nw.textContent = `${n} ${n === 1 ? "word" : "words"} played`;
+    ui.pts.textContent = mine.size ? `you: ${mine.size}` : "";
+    if (ui.giveup) ui.giveup.hidden = !myTurn() || now() < S.startAt;
+    return;
+  }
   const pts = [...mine].reduce((t, w) => t + L.pointsFor(w), 0);
+  if (isRoyale()) {
+    const n = Object.keys(S.claims).length + [...mine].filter((w) => !S.claims[w]).length;
+    ui.nw.textContent = `${n} ${n === 1 ? "word" : "words"} claimed`;
+    ui.pts.textContent = mine.size ? `yours: ${mine.size} · ${pts} pts` : "";
+    return;
+  }
   ui.nw.textContent = `${mine.size} ${mine.size === 1 ? "word" : "words"}`;
   ui.pts.textContent = mine.size ? `${pts} pts` : "";
 }
 
-function addChip(w, fresh) {
+/** owner: set in Battle Royale / Last Word Standing, where the panel is a feed of everyone's words. */
+function addChip(w, fresh, owner) {
   if (ui.chipSet.has(w)) return;
   ui.chipSet.add(w);
   const c = document.createElement("span");
-  c.className = "wchip" + (fresh ? " pop" : "") + (w.length >= 6 ? " long" : "");
+  const theirs = owner && owner !== me();
+  c.className = "wchip" + (fresh ? (theirs ? " pop theirs-pop" : " pop") : "") + (w.length >= 6 ? " long" : "")
+    + (owner ? (theirs ? " theirs" : " mine") : "");
   c.dataset.w = w;
-  c.innerHTML = `${w.toUpperCase()}<sup>${L.pointsFor(w)}</sup>`;
+  if (owner) c.style.setProperty("--pc", colorOf(owner));
+  const who = owner ? `<i title="${shortName(owner)}">${theirs ? shortName(owner).slice(0, 1) : "★"}</i>` : "";
+  c.innerHTML = `${who}${w.toUpperCase()}${isTurns() ? "" : `<sup>${L.pointsFor(w)}</sup>`}`;
   ui.chips.prepend(c);
-  if (fresh) setTimeout(() => c.classList.remove("pop"), 1600);
+  if (fresh) setTimeout(() => c.classList.remove("pop", "theirs-pop"), 1600);
+}
+function removeChip(w) {
+  ui.chipSet.delete(w);
+  ui.chips.querySelector(`[data-w="${w}"]`)?.remove();
+}
+
+/** Briefly outline where another player's word was, so you see it vanish from the pool. */
+function snipeFlash(w, u) {
+  if (tracing || trace.length || !ui.landed) return;
+  const p = L.findPath(S.board, S.size, w);
+  if (!p) return;
+  p.forEach((i) => { const t = ui.tiles[i]; t.style.setProperty("--pc", colorOf(u)); t.classList.remove("snipe"); void t.offsetWidth; t.classList.add("snipe"); });
+  setTimeout(() => p.forEach((i) => ui.tiles[i] && ui.tiles[i].classList.remove("snipe")), 900);
+}
+
+// ---------- Last Word Standing ----------
+function updateTurns() {
+  for (const { w, u } of claimsInOrder()) {
+    if (u === me()) mine.add(w);
+    if (!ui.chipSet.has(w)) { addChip(w, ui.turnKey != null, u); if (ui.turnKey != null && u !== me()) floaterWord(w, u); }
+  }
+  // turn changes and knock-outs
+  const key = S.round + ":" + S.turnNo;
+  if (ui.outN != null && S.out.length > ui.outN) {
+    const gone = S.out[S.out.length - 1];
+    if (gone === me()) { snd.buzzer(); buzz(250); toast("You're out! 💀", "pink"); }
+    else { sfx.lose(); toast(`${shortName(gone)} is out! 💀`, "pink"); }
+  }
+  ui.outN = S.out.length;
+  if (key !== ui.turnKey) {
+    const first = ui.turnKey == null;
+    ui.turnKey = key; ui.pending = false; ui.lastSec = null;
+    cancelTrace(); typed = "";
+    if (myTurn() && !first && now() >= S.startAt) { snd.go(); buzz([20, 30, 20]); toast("Your turn! ✋", "gold"); }
+  }
+  ui.board.classList.toggle("waiting", !myTurn() && now() >= S.startAt);
+  updateFoundHead();
+  const online = Object.fromEntries(C.players.map((p) => [p.uid, p.online || p.bot]));
+  ui.players.innerHTML = S.order.map((u) => {
+    const out = !S.alive.includes(u), cnt = Object.keys(S.found[u] || {}).length;
+    const bump = ui.counts[u] != null && cnt > ui.counts[u];
+    ui.counts[u] = cnt;
+    return `<div class="wp ${u === C.uid ? "me" : ""} ${u === S.turn ? "turn" : ""} ${out ? "out" : ""} ${online[u] === false ? "offline" : ""}" style="--pc:${colorOf(u)}">
+      <span class="nm">${out ? "💀 " : isBot(u) ? "🤖 " : ""}${shortName(u)}</span>
+      <span class="ct ${bump ? "bump" : ""}">${out ? "out" : cnt}<small>${out ? "" : cnt === 1 ? " word" : " words"}</small></span></div>`;
+  }).join("");
+  ui.players.querySelector(".turn")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  idleWord();
+}
+/** Show an opponent's word on the board for a moment. */
+function floaterWord(w, u) {
+  const p = L.findPath(S.board, S.size, w);
+  if (!p) return;
+  snipeFlash(w, u);
+  tone(520, 0.06, "sine", 0.05);
+  if (!myTurn()) { ui.word.className = "ws-word fb other"; ui.word.style.setProperty("--pc", colorOf(u)); ui.wtxt.textContent = `${shortName(u)}: ${w.toUpperCase()}`; clearTimeout(fbTimer); fbTimer = setTimeout(idleWord, 1300); }
 }
 
 function idleWord() {
   if (!ui || ui.mode !== "play") return;
   ui.word.className = "ws-word idle";
   const t = now();
+  if (isTurns()) {
+    const who = shortName(S.turn);
+    ui.wtxt.textContent = t < S.startAt ? "Get ready…" : !S.alive.includes(me()) && me() ? `💀 You're out — ${who}'s turn`
+      : myTurn() ? (ui.pending ? "…" : "Your turn! Find a new word") : `${isBot(S.turn) ? "🤖 " : ""}${who} is thinking…`;
+    return;
+  }
   ui.wtxt.textContent = !me() ? "👀 Watching" : t < S.startAt ? "Get ready…" : t > S.endAt ? "Pencils down!"
     : mine.size ? "" : (matchMedia("(pointer: fine)").matches ? "Swipe letters — or just type" : "Swipe across letters to make words");
 }
@@ -288,6 +411,7 @@ function cancelTrace() { tracing = false; trace = []; drawTrace(); idleWord(); }
 function wordState(w) {
   if (!D.all || w.length < L.minLen(S.size)) return "";
   if (mine.has(w)) return "dup";
+  if (shared() && S.claims[w]) return "taken";
   return D.all.has(w) ? "good" : "";
 }
 function drawTrace(stateOverride) {
@@ -327,6 +451,12 @@ function judge(w, path) {
   trace = path; drawTrace();
   if (!D.all) return feedback("dup", "Loading words…", path);
   if (w.length < L.minLen(S.size)) return feedback("bad", `${L.minLen(S.size)}+ letters`, path);
+  if (shared() && S.claims[w] && S.claims[w] !== me()) {
+    const chip = ui.chips.querySelector(`[data-w="${w}"]`);
+    if (chip) { chip.classList.remove("again"); void chip.offsetWidth; chip.classList.add("again"); }
+    snd.dup(); buzz([10, 40, 10]);
+    return feedback("taken", isTurns() ? `${w.toUpperCase()} was played` : `${shortName(S.claims[w])} got ${w.toUpperCase()}`, path);
+  }
   if (mine.has(w)) {
     const chip = ui.chips.querySelector(`[data-w="${w}"]`);
     if (chip) { chip.classList.remove("again"); void chip.offsetWidth; chip.classList.add("again"); }
@@ -334,16 +464,37 @@ function judge(w, path) {
     return feedback("dup", `Already found ${w.toUpperCase()}`, path);
   }
   if (!D.all.has(w)) { snd.bad(); buzz(30); return feedback("bad", `${w.toUpperCase()}?`, path); }
+  if (isTurns()) return playTurn(w, path);
   // a real, new word!
   const pts = L.pointsFor(w);
-  mine.add(w); addChip(w, true); updateFoundHead();
+  mine.add(w); addChip(w, true, isRoyale() ? me() : undefined); updateFoundHead();
   ui.counts[C.uid] = mine.size - 1; updatePlay();
   snd.good(pts); buzz(pts >= 3 ? [15, 30, 25] : 15);
   feedback("good", `${w.toUpperCase()} +${pts}`, path);
   floater(path[path.length - 1], `+${pts}`);
   if (w.length >= 8) { toast(`${w.toUpperCase()}! 🤯`, "gold"); confetti(120); }
   else if (w.length === 7) toast("Huge word! 🔥", "gold");
-  C.act((st) => L.submit(st, C.uid, w, now())).catch(console.error);
+  C.act((st) => L.submit(st, C.uid, w, now())).then((r) => {
+    if (r.committed || !isRoyale() || !ui || ui.mode !== "play") return;
+    // lost the race: someone else's claim landed first
+    mine.delete(w); removeChip(w);
+    const by = S.claims[w] && S.claims[w] !== me() ? shortName(S.claims[w]) : "Someone";
+    toast(`Sniped! ${by} got ${w.toUpperCase()} first 😤`, "pink"); snd.dup();
+    updatePlay();
+  }).catch(console.error);
+}
+
+function playTurn(w, path) {
+  ui.pending = true;
+  snd.good(L.pointsFor(w)); buzz(15);
+  feedback("good", `${w.toUpperCase()} ✓`, path);
+  floater(path[path.length - 1], "✓");
+  C.act((st) => L.play(st, C.uid, w, now())).then((r) => {
+    if (r.committed || !ui || ui.mode !== "play") return;
+    ui.pending = false;
+    if (myTurn()) { snd.bad(); feedback("taken", "Didn't count — try another", path); }
+    else toast("Too slow! ⏰", "pink");
+  }).catch((e) => { console.error(e); if (ui) ui.pending = false; });
 }
 
 function feedback(kind, text, path) {
@@ -378,6 +529,7 @@ function startLoop() { if (!loopId) loopId = setInterval(tick, 100); }
 function tick() {
   if (!S || !ui || !C) return;
   const t = now();
+  if (S.phase === "play" && ui.mode === "play" && isTurns()) return turnTick(t);
   if (S.phase === "play" && ui.mode === "play") {
     if (t < S.startAt) countdown(t);
     else if (!ui.landed) land();
@@ -395,6 +547,38 @@ function tick() {
     if (t > S.endAt + L.GRACE && endAsked !== key) {
       endAsked = key;
       C.act((st) => L.endRound(st, now())).catch(console.error);
+    }
+  }
+}
+
+let timeoutAsked = "", turnBotBusy = false;
+const turnPlans = new Map();
+function turnTick(t) {
+  if (t < S.startAt) return countdown(t);
+  if (!ui.landed) { land(); updateTurns(); }
+  const left = S.turnEnd - t, total = S.turnSecs * 1000;
+  ui.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, left / total))})`;
+  ui.clock.textContent = clock(Math.min(left, total));
+  ui.bar.classList.toggle("warn", left <= 8000 && left > 4000);
+  ui.bar.classList.toggle("panic", left <= 4000 && left > 0);
+  const sec = Math.ceil(left / 1000);
+  if (left > 0 && sec <= 5 && sec !== ui.lastSec) { ui.lastSec = sec; if (myTurn()) { snd.tick(sec <= 3); if (sec <= 3) buzz(8); } }
+  if (left <= 0 && myTurn() && !ui.pending && (trace.length || typed)) { cancelTrace(); typed = ""; }
+  // clock ran out: anyone can knock the player out (the transaction makes it happen once)
+  const key = S.round + ":" + S.turnNo;
+  if (t > S.turnEnd + L.GRACE && timeoutAsked !== key) {
+    timeoutAsked = key;
+    C.act((st) => L.timeout(L.normalize(st), now())).catch(console.error);
+  }
+  // a bot's turn: the runner plays for it
+  if (isBot(S.turn) && isRunner() && !turnBotBusy && D.pre) {
+    const pk = key + ":" + S.board.join("");
+    if (!turnPlans.has(pk)) { const w = allWords(S); if (w) turnPlans.set(pk, L.botTurn(S, S.turn, S.bots[S.turn], w, info)); }
+    const mv = turnPlans.get(pk);
+    if (mv && t >= S.turnStart + mv.at) {
+      turnBotBusy = true; const u = S.turn;
+      turnPlans.set(pk, null); // only once
+      C.act((st) => L.play(L.normalize(st), u, mv.w, now())).catch(console.error).finally(() => { turnBotBusy = false; });
     }
   }
 }
@@ -467,6 +651,7 @@ function runBots(t) {
 // =====================================================================
 function buildResults(el, animate) {
   clearFeedback();
+  if (isTurns()) return buildTurnResults(el, animate);
   const s = S, n = s.size;
   const res = L.results(s);
   const byUid = Object.fromEntries(res.map((r) => [r.uid, r]));
@@ -484,7 +669,7 @@ function buildResults(el, animate) {
   el.innerHTML = `
     <div class="screen ws ws-res ${animate ? "anim" : "shown"}">
       <div class="statusbar"><span class="headline" data-final="${esc(headline)}">${animate ? `Round ${s.round} — counting up…` : esc(headline)}</span>
-        <span class="sub">${anyShared && !s.keepShared ? "Crossed-out words were found by more than one player" : "Tap any word to see it on the board"}</span></div>
+        <span class="sub">${isRoyale() ? "⚔️ Battle Royale — every word went to whoever grabbed it first" : anyShared && !s.keepShared ? "Crossed-out words were found by more than one player" : "Tap any word to see it on the board"}</span></div>
       <div class="ws-res-scroll">
         <div class="ws-mini-wrap">
           <div class="ws-board mini" style="--n:${n}">
@@ -510,6 +695,10 @@ function buildResults(el, animate) {
       </div>
       ${canAct ? `<div class="endbar"><button id="next" class="primary big">Next round ▸</button><button id="lobby" class="big">Lobby</button></div>` : ""}
     </div>`;
+  wireResults(el, s, res, best, animate, roundWinners);
+}
+
+function wireResults(el, s, res, best, animate, roundWinners) {
   const root = el.querySelector(".ws");
   ui = { mode: "done", round: s.round, root, mini: root.querySelector(".ws-board.mini"), miniWord: root.querySelector(".ws-mini-word") };
   ui.miniTiles = [...ui.mini.querySelectorAll(".wt")];
@@ -523,7 +712,7 @@ function buildResults(el, animate) {
     const missed = [...words].filter((w) => !found.has(w) && !D.hidden.has(w))
       // everyday words first (more "aw, I should've seen that"), then the obscure ones
       .sort((a, b) => D.common.has(b) - D.common.has(a) || b.length - a.length || a.localeCompare(b)).slice(0, 14);
-    box.innerHTML = missed.length ? missed.map((w) => `<button class="wchip miss ${w.length >= 6 ? "long" : ""}" data-w="${w}">${w.toUpperCase()}<sup>${L.pointsFor(w)}</sup></button>`).join("")
+    box.innerHTML = missed.length ? missed.map((w) => `<button class="wchip miss ${w.length >= 6 ? "long" : ""}" data-w="${w}">${w.toUpperCase()}${isTurns() ? "" : `<sup>${L.pointsFor(w)}</sup>`}</button>`).join("")
       + `<span class="muted small allcount">${words.size} words were hiding in this board</span>`
       : `<span class="muted small">You found everything. Wow.</span>`;
   };
@@ -548,6 +737,52 @@ function buildResults(el, animate) {
   else sfx.turn();
 }
 
+function buildTurnResults(el, animate) {
+  const s = S, n = s.size, solo = s.order.length === 1;
+  const res = L.turnResults(s);
+  const winners = s.winner ? [s.winner] : [];
+  let best = null;
+  for (const r of res) for (const x of r.words) if (!best || x.w.length > best.length || (x.w.length === best.length && x.w < best)) best = x.w;
+  const canAct = !C.spectator && me();
+  const nm = (u) => (S.names[u] || "?").replace(/^🤖\s*/, "");
+  const headline = solo ? `💀 You chained ${res[0].score} word${res[0].score === 1 ? "" : "s"}${res[0].score >= (s.totals[s.order[0]] || 0) && res[0].score > 0 ? " — new best!" : ""}`
+    : s.winner ? `🏆 ${nm(s.winner)} is the last word standing!` : `Round ${s.round} — nobody survived!`;
+  const sub = solo ? `Best run: ${s.totals[s.order[0]] || 0} words · tap any word to see it`
+    : `${Object.keys(s.claims).length} words played · tap any word to see it`;
+  el.innerHTML = `
+    <div class="screen ws ws-res ws-turns ${animate ? "anim" : "shown"}">
+      <div class="statusbar"><span class="headline" data-final="${esc(headline)}">${animate ? `Round ${s.round} — and the survivor is…` : esc(headline)}</span>
+        <span class="sub">${esc(sub)}</span></div>
+      <div class="ws-res-scroll">
+        <div class="ws-mini-wrap">
+          <div class="ws-board mini" style="--n:${n}">
+            ${s.board.map((t, i) => `<div class="wt" data-i="${i}"><span class="face">${label(t)}</span></div>`).join("")}
+            <svg class="ws-line" viewBox="0 0 ${n} ${n}" preserveAspectRatio="none"><polyline pathLength="1" points=""/></svg>
+          </div>
+          <div class="ws-mini-word muted">Tap a word</div>
+        </div>
+        ${res.map((r, k) => {
+          const f = s.found[r.uid] || {};
+          const words = r.words.slice().sort((a, b) => f[a.w] - f[b.w]); // in the order they were played
+          const place = solo ? "💀" : k === 0 && s.winner ? "🏆" : ["🥇", "🥈", "🥉"][k] || k + 1;
+          return `<div class="ws-pc ${r.uid === C.uid ? "me" : ""} ${winners.includes(r.uid) ? "win" : ""}" style="--k:${k};--pc:${colorOf(r.uid)}">
+            <div class="pc-head">
+              <span class="rank">${place}</span>
+              <span class="pn">${isBot(r.uid) ? "🤖 " : ""}${shortName(r.uid)}${r.uid === C.uid ? " <small class='muted'>(you)</small>" : ""}</span>
+              <span class="rs words" data-to="${r.score}">${animate ? 0 : r.score}</span>
+              <span class="tot">${solo ? `best <b>${s.totals[r.uid] || 0}</b>` : `wins <b>${s.totals[r.uid] || 0}</b>`}</span>
+            </div>
+            <div class="chips">${words.length ? words.map((x, j) => `<button class="wchip ${x.w === best ? "best" : ""} ${x.w.length >= 6 ? "long" : ""}" style="--j:${j}" data-w="${x.w}">${x.w === best ? "⭐ " : ""}${x.w.toUpperCase()}</button>`).join("")
+              : `<span class="muted small">No words this round</span>`}</div>
+          </div>`;
+        }).join("")}
+        <div class="ws-pc missed"><div class="pc-head"><span class="pn">🔍 Words still on the board</span></div><div class="chips" id="missed"><span class="muted small">Searching…</span></div></div>
+      </div>
+      ${canAct ? `<div class="endbar"><button id="next" class="primary big">Next round ▸</button><button id="lobby" class="big">Lobby</button></div>` : ""}
+    </div>`;
+  wireResults(el, s, res, best, animate, winners);
+}
+
 function showPath(w, quiet) {
   const p = L.findPath(S.board, S.size, w) || [], n = S.size;
   ui.miniTiles.forEach((t, i) => {
@@ -557,7 +792,8 @@ function showPath(w, quiet) {
   });
   ui.miniLine.setAttribute("points", p.map((i) => `${(i % n) + 0.5},${Math.floor(i / n) + 0.5}`).join(" "));
   ui.mini.classList.remove("draw"); void ui.mini.offsetWidth; ui.mini.classList.add("draw");
-  ui.miniWord.innerHTML = `<b>${w.toUpperCase()}</b> · ${L.pointsFor(w)} pt${L.pointsFor(w) > 1 ? "s" : ""}`;
+  ui.miniWord.innerHTML = isTurns() ? `<b>${w.toUpperCase()}</b>${S.claims[w] ? ` played by ${shortName(S.claims[w])}` : "never played"}`
+    : `<b>${w.toUpperCase()}</b> · ${L.pointsFor(w)} pt${L.pointsFor(w) > 1 ? "s" : ""}`;
   if (!quiet) p.forEach((_, k) => setTimeout(() => snd.trace(k), k * 70));
 }
 
