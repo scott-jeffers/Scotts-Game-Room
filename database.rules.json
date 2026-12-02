@@ -3,10 +3,50 @@
     ".read": false,
     ".write": false,
     "lobbies": {
+      "trivia-daily": {
+        "$day": {
+          ".read": "auth != null",
+          ".validate": "$day.matches(/^d-[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+          "players": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 15000 && newData.child('correct').isNumber() && newData.child('correct').val() >= 0 && newData.child('correct').val() <= 10 && newData.child('grid').isString() && newData.child('grid').val().length <= 10 && newData.child('at').isNumber() && newData.child('at').val() <= now + 60000"
+            }
+          }
+        }
+      },
+      "backroom-daily": {
+        "$day": {
+          ".read": "auth != null",
+          ".validate": "$day.matches(/^d-[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+          "players": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20 && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000"
+            }
+          }
+        }
+      },
+      "backroom-stats": {
+        "$month": {
+          ".read": "auth != null",
+          ".validate": "$month.matches(/^m-[0-9]{4}-[0-9]{2}$/)",
+          "runs": {
+            "$run": {
+              ".write": "auth != null && !data.exists()"
+            }
+          }
+        }
+      },
       "$game": {
         "$lobby": {
           ".read": "auth != null",
-          ".write": "auth != null && $game.length <= 30 && $lobby.length <= 30"
+          ".write": "auth != null && $game.matches(/^[a-z0-9-]{1,30}$/) && $lobby.matches(/^[a-z0-9-]{1,30}$/)",
+          "players": {
+            "$pid": {
+              "name": { ".validate": "newData.isString() && newData.val().length <= 30" }
+            }
+          }
         }
       }
     }
