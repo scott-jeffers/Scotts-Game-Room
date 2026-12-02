@@ -446,3 +446,12 @@ body.in-game .topbar button.icon { width: 30px; height: 30px; font-size: .85rem;
 .br-coach .br-cmsg b { display: inline; font: inherit; font-weight: 800; }
 .actions button.suggest { animation: btnhint 1.1s ease-in-out infinite; }
 @keyframes btnhint { 50% { box-shadow: 0 3px 0 #8a6420, 0 0 0 4px rgba(95, 224, 143, .6), 0 0 24px rgba(95, 224, 143, .7); } }
+
+/* opening pick: framed portrait cards as buttons */
+.pickbtn { padding: 0; border: 0; background: none; text-align: left; border-radius: 14px; display: flex; min-width: 0; }
+.pickbtn .bigch { width: 100%; cursor: pointer; transition: transform .15s var(--ease-out); }
+.pickbtn:active .bigch { transform: scale(.96); }
+.pickrow .bigch .body { padding: .45rem .5rem .55rem; }
+.pickrow .bigch .nm { font-size: .9rem; }
+.pickrow .bigch .ds { font-size: .74rem; }
+@media (min-width: 560px) { .pickrow .bigch .art { height: 120px; } }

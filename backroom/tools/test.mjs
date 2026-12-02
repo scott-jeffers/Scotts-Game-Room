@@ -188,6 +188,12 @@ t("order problems and best order", () => {
   assert.deepEqual(run.chars.map((c) => c.id), ["florist", "regular", "pitboss"]);
   assert.equal(L.orderProblem(run), null);
 });
+t("new regulars are seated in the best spot", () => {
+  const run = NR({ seed: "SEAT" });
+  L.addChar(run, "pitboss"); L.addChar(run, "regular"); L.addChar(run, "florist"); L.addChar(run, "nightowl"); L.addChar(run, "twins");
+  assert.deepEqual(run.chars.map((c) => c.id), ["regular", "florist", "twins", "pitboss", "nightowl"]);
+  assert.equal(L.orderProblem(run), null);
+});
 t("every character has valid fields", () => {
   for (const [id, c] of Object.entries(L.CHARACTERS)) {
     assert.ok(c.name && c.desc && L.RARITY[c.rarity] && c.price > 0, id);

@@ -858,8 +858,7 @@ function showPick() {
   const ov = overlay(`<div class="kicker" style="text-align:center">${modeLabel()} · seed ${esc(run.seed)}</div>
     <h2>Pick your first regular</h2>
     <p class="sub">One free Character to start your build.</p>
-    <div class="pickrow">${run.pick.map((id, i) => `<button class="bigch r-${L.CHARACTERS[id].rarity} flip" data-p="${i}" style="animation-delay:${i * 90}ms">
-      <div class="rr">${esc(L.CHARACTERS[id].arch)}</div><div class="nm">${esc(L.CHARACTERS[id].name)}</div><div class="ds">${esc(L.CHARACTERS[id].desc)}</div></button>`).join("")}</div>
+    <div class="pickrow">${run.pick.map((id, i) => `<button class="pickbtn" data-p="${i}" style="animation-delay:${i * 90}ms" aria-label="${esc(L.CHARACTERS[id].name)}: ${esc(L.CHARACTERS[id].desc)}">${bigChar(id, "flip")}</button>`).join("")}</div>
     <button class="ghost big" data-p="-1">Skip, I like it hard</button>`);
   ov.addEventListener("click", (e) => {
     const b = e.target.closest("[data-p]"); if (!b) return;

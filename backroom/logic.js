@@ -290,6 +290,16 @@ function twistFor(run, round) {
 }
 
 // ------------------------------------------------------------------ run
+/** Seat a new Character where it scores best: multipliers on the far right,
+ *  everyone else just left of the first multiplier. Existing order is kept. */
+export function addChar(run, id) {
+  const ch = { id, st: {} };
+  const firstX = run.chars.findIndex((c) => XMULT_AFTER.has(c.id));
+  if (XMULT_AFTER.has(id) || firstX < 0) run.chars.push(ch);
+  else run.chars.splice(firstX, 0, ch);
+  return run.chars.indexOf(ch);
+}
+
 /**
  * opts: { seed, mode: 'free'|'daily', length: 'standard'|'quick', endless, startRound, money,
  *         sandbox, breakdown }
@@ -315,7 +325,7 @@ export function newRun(opts = {}) {
 export function choosePick(run, idx) {
   if (run.phase !== "pick") return { error: "No pick now." };
   const id = run.pick[idx];
-  if (id) run.chars.push({ id, st: {} });
+  if (id) addChar(run, id);
   run.pick = null;
   startRound(run);
   return {};
@@ -594,7 +604,7 @@ export function buy(run, idx) {
   if (o.kind === "char" && run.chars.length >= MAX_CHARS) return { error: "Character slots are full. Sell one first." };
   if (o.kind === "item" && run.items.length >= MAX_ITEMS) return { error: "Item slots are full. Use one first." };
   if (!run.sandbox) run.money -= o.price;
-  if (o.kind === "char") run.chars.push({ id: o.id, st: {} });
+  if (o.kind === "char") addChar(run, o.id);
   else run.items.push(o.id);
   o.sold = true;
   return {};
@@ -671,7 +681,7 @@ export function useItem(run, idx, ids = []) {
 // ------------------------------------------------------------------ sandbox (Free Run testing)
 export function sandboxAddChar(run, id) {
   if (!CHARACTERS[id] || hasChar(run, id) || run.chars.length >= MAX_CHARS) return { error: "Can't add that." };
-  run.chars.push({ id, st: {} }); return {};
+  addChar(run, id); return {};
 }
 export function sandboxAddItem(run, id) {
   if (!ITEMS[id] || run.items.length >= MAX_ITEMS) return { error: "Item slots are full." };
