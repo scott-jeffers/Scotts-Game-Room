@@ -1,5 +1,5 @@
 // Back Room — drawing playing cards, Characters and items as HTML.
-import { SUIT_SYM, rankLabel, CHARACTERS, ITEMS, RARITY, HANDS, UPGRADES, charStat, sellPrice } from "./logic.js";
+import { SUIT_SYM, rankLabel, CHARACTERS, ITEMS, RARITY, HANDS, UPGRADES, charStat, sellPrice, charKind } from "./logic.js";
 import { portrait, court, chipSVG, HAND_ABBR, TRICK_GLYPH, artBg } from "./art.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -44,9 +44,11 @@ export function charTile(run, ch, i) {
   const st = (charStat(run, ch) || shortEffect(d.desc)).replace(/ (mult|chips)$/, "");
   const nm = shortName(d.name);
   const full = charStat(run, ch) || shortEffect(d.desc);
-  return `<div class="ch r-${d.rarity}" data-ch="${i}" role="button" tabindex="0" aria-label="${esc(d.name)}: ${esc(d.desc)}">
+  const kind = charKind(ch.id);
+  const shown = st.replace(/^x/i, "×");
+  return `<div class="ch r-${d.rarity} k-${kind === "x" ? "x" : kind === "+" ? "add" : "card"}" data-ch="${i}" role="button" tabindex="0" aria-label="${esc(d.name)}: ${esc(d.desc)}">
     <div class="art">${portrait(ch.id)}</div>
-    ${st ? `<div class="eff ${effKind(full)}">${esc(st)}</div>` : ""}
+    ${st ? `<div class="eff ${effKind(full)}">${esc(shown)}</div>` : ""}
     <div class="plate${nm.length > 10 ? " long" : ""}">${esc(nm)}</div></div>`;
 }
 const effKind = (t) => (/^x/i.test(t) ? "x" : /chips/.test(t) ? "c" : /\$/.test(t) ? "d" : /mult/.test(t) ? "m" : "o");

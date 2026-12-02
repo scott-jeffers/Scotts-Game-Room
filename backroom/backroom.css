@@ -403,3 +403,46 @@ body.in-game .topbar button.icon { width: 30px; height: 30px; font-size: .85rem;
 .bigch .art.framed svg { width: auto; height: 100%; border-radius: 4px 4px 0 0; box-shadow: 0 0 0 2px var(--frame), 0 -2px 12px rgba(0, 0, 0, .5); }
 .offer .bigch .art, .pickrow .bigch .art { height: 104px; }
 .ch .plate { hyphens: auto; -webkit-hyphens: auto; }
+
+/* ================================================================== v3: clarity
+   Multipliers you can't miss, the score-to-beat always in view, Trick mode, hint bubbles. */
+/* × regulars: gold badge, gold glow; + regulars keep a plain badge */
+.ch .eff.x { font-size: .78rem; padding: 1px 6px; background: linear-gradient(180deg, #ffe58a, #f0b82e); color: #2a1b02; box-shadow: 0 0 0 1px #8a6420, 0 2px 6px rgba(0, 0, 0, .6); }
+.ch.k-x { box-shadow: 0 0 0 2px var(--frame), 0 0 0 3px #0008, 0 0 14px rgba(255, 204, 51, .45), 0 5px 12px rgba(0, 0, 0, .5); }
+.ch.wrong { animation: wrongpulse 1s ease-in-out infinite; }
+@keyframes wrongpulse { 50% { box-shadow: 0 0 0 3px var(--xmult), 0 0 22px rgba(255, 204, 51, .9); transform: translateY(-3px); } }
+
+/* score to beat: stays in the dial while you pick and score */
+.ringin .need { font-size: .78rem; color: var(--muted); margin-top: .45rem; padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, .35); }
+.ringin .need b { color: var(--text); } .ringin .need .ok { color: var(--go); font-weight: 800; }
+.m-sel .need, .m-score .need { display: block; }
+.m-score .need { margin-top: .5rem; }
+
+/* Trick mode */
+.m-trick .handname, .m-trick .preview, .m-trick .need { display: block; }
+.m-trick .handname { color: #e2b8ff; }
+.m-trick .preview { max-width: 220px; font-size: .8rem; line-height: 1.35; }
+.m-trick .preview .pick { display: inline-block; margin-top: .35rem; color: #f3e1ff; font-size: .9rem; }
+.m-trick .preview .warn { color: #ff9a9a; font-weight: 800; }
+.m-trick .felt { box-shadow: inset 0 0 0 2px rgba(199, 125, 255, .6), inset 0 0 44px rgba(0, 0, 0, .7); }
+.it.armed .tglyph { box-shadow: 0 0 0 2.5px #f3e1ff, 0 0 16px #c77dff; }
+
+/* hint bubbles */
+.br-coach { position: fixed; z-index: 55; background: #fbf7ee; color: #1d2a24; border-radius: 14px; padding: .7rem .8rem .6rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 0 2px var(--brass); font-size: .9rem; line-height: 1.35; animation: coachin .25s var(--ease-pop); }
+.br-coach .br-cmsg b { color: #0f4a35; }
+.br-coach .br-cbtns { display: flex; gap: .4rem; margin-top: .55rem; align-items: center; flex-wrap: wrap; }
+.br-coach .br-cbtns button { color: #1d2a24; border-color: #c9bfa8; background: #fff; padding: .35em .8em; }
+.br-coach .br-cbtns button.primary { background: linear-gradient(180deg, var(--brass-2), var(--brass)); border: 0; }
+.br-coach .br-cbtns button.ghost { background: none; border: 0; color: #6b6253; margin-left: auto; text-decoration: underline; padding: .35em .2em; }
+.br-coach .br-carrow { position: absolute; bottom: -7px; width: 14px; height: 14px; margin-left: -7px; background: #fbf7ee; transform: rotate(45deg);
+  box-shadow: 2px 2px 0 0 var(--brass); }
+.br-coach.below .br-carrow { bottom: auto; top: -7px; box-shadow: -2px -2px 0 0 var(--brass); }
+@keyframes coachin { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+.hand .pc.suggest { box-shadow: 0 0 0 3px var(--go), 0 0 18px rgba(95, 224, 143, .8); animation: suggestbob 1.2s ease-in-out infinite; }
+@keyframes suggestbob { 50% { transform: translateY(-8px); } }
+.hand .pc.suggest.sel { animation: none; }
+.br-coach .br-cmsg { color: #1d2a24; display: block; font-size: .9rem; }
+.br-coach .br-cmsg b { display: inline; font: inherit; font-weight: 800; }
+.actions button.suggest { animation: btnhint 1.1s ease-in-out infinite; }
+@keyframes btnhint { 50% { box-shadow: 0 3px 0 #8a6420, 0 0 0 4px rgba(95, 224, 143, .6), 0 0 24px rgba(95, 224, 143, .7); } }

@@ -706,6 +706,26 @@ export function sortHeld(run, by) {
     ? (SUITS.indexOf(C[a].s) - SUITS.indexOf(C[b].s)) || sv(b) - sv(a)
     : sv(b) - sv(a) || SUITS.indexOf(C[a].s) - SUITS.indexOf(C[b].s));
 }
+// Order only matters between Characters that add mult after the cards (+) and those
+// that multiply it after the cards (x): adders should sit to the left of multipliers.
+export const XMULT_AFTER = new Set(["pitboss", "nightowl", "counter", "lastcall", "duchess", "syndicate", "conductor", "royals"]);
+export const ADDMULT_AFTER = new Set(["regular", "tailor", "twins", "shooter", "hotstreak", "banker", "collector"]);
+export const charKind = (id) => (XMULT_AFTER.has(id) ? "x" : ADDMULT_AFTER.has(id) ? "+" : "card");
+/** The first multiplier sitting left of an adder, or null when the order is already best. */
+export function orderProblem(run) {
+  const ids = run.chars.map((c) => c.id);
+  for (let i = 0; i < ids.length; i++) {
+    if (!XMULT_AFTER.has(ids[i])) continue;
+    const j = ids.findIndex((id, k) => k > i && ADDMULT_AFTER.has(id));
+    if (j > i) return { x: i, add: j };
+  }
+  return null;
+}
+/** Move every after-multiplier to the right, keeping everything else in order. */
+export function bestOrder(run) {
+  run.chars = [...run.chars.filter((c) => !XMULT_AFTER.has(c.id)), ...run.chars.filter((c) => XMULT_AFTER.has(c.id))];
+  return {};
+}
 export function charStat(run, ch) { const d = CHARACTERS[ch.id]; return d && d.stat ? d.stat(ch, run) : ""; }
 
 // ------------------------------------------------------------------ bot (simulator + future seats)
@@ -774,8 +794,7 @@ export function botStep(run, arch = "sets", level = "medium") {
       }
     }
     if (level === "hard") {
-      const XM = ["pitboss", "nightowl", "counter", "lastcall", "duchess", "syndicate", "conductor", "royals"];
-      run.chars.sort((a, b) => XM.includes(a.id) - XM.includes(b.id));
+      bestOrder(run);
     }
     nextRound(run); return { a: "next" };
   }
