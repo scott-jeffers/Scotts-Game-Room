@@ -180,6 +180,14 @@ t("opening pick", () => {
   assert.equal(run.chars.length, 1);
   assert.equal(run.phase, "play");
 });
+t("order problems and best order", () => {
+  const run = NR({ seed: "ORD" });
+  run.chars = [{ id: "pitboss", st: {} }, { id: "florist", st: {} }, { id: "regular", st: {} }];
+  assert.deepEqual(L.orderProblem(run), { x: 0, add: 2 });
+  L.bestOrder(run);
+  assert.deepEqual(run.chars.map((c) => c.id), ["florist", "regular", "pitboss"]);
+  assert.equal(L.orderProblem(run), null);
+});
 t("every character has valid fields", () => {
   for (const [id, c] of Object.entries(L.CHARACTERS)) {
     assert.ok(c.name && c.desc && L.RARITY[c.rarity] && c.price > 0, id);

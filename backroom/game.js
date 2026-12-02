@@ -17,7 +17,8 @@ const fmtM = (m) => (Number.isInteger(m) ? String(m) : m < 100 ? m.toFixed(1).re
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const prettyDate = (s) => new Date(s + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
-let prefs = { speed: 1, four: false, ...load(K.prefs, {}) };
+let prefs = { speed: 1, four: false, hints: true, ...load(K.prefs, {}) };
+prefs.seen = prefs.seen || {};
 const setPref = (k, v) => { prefs[k] = v; save(K.prefs, prefs); applyPrefs(); };
 function applyPrefs() {
   document.documentElement.style.setProperty("--speed", String(1 / prefs.speed));
@@ -53,6 +54,18 @@ const sfx = {
 };
 
 // ------------------------------------------------------------------ header
+function showHelp() {
+  const m = sheet(`${RULES}
+    <div class="switch" style="border:0"><span>Show hints<br><small class="muted">Tips that point things out as you play</small></span><input type="checkbox" id="hintsw" ${prefs.hints ? "checked" : ""}></div>
+    <button class="primary big" data-x>Got it</button>`);
+  m.querySelector("#hintsw").addEventListener("change", (e) => { setHints(e.target.checked); });
+}
+function setHints(on) {
+  prefs.hints = on;
+  if (on) prefs.seen = {};
+  save(K.prefs, prefs);
+  if (!on) clearCoach(); else maybeCoach();
+}
 function header(title = "Back Room", back = "../", backLabel = "Games") {
   return `<header class="topbar">
     <a class="home" href="${back}" data-nav aria-label="Back">‹ <span>${backLabel}</span></a>
@@ -75,7 +88,7 @@ const RULES = `<h2>How to play Back Room</h2>
   <li><b>Free Run</b>: practise as much as you like, retry lost rounds. <b>Daily</b>: one attempt, same deal for everyone.</li>
 </ul>`;
 app.addEventListener("click", (e) => {
-  if (e.target.closest("[data-help]")) modal(RULES);
+  if (e.target.closest("[data-help]")) showHelp();
   const m = e.target.closest("[data-mute]");
   if (m) { setMuted(!isMuted()); m.textContent = isMuted() ? "🔇" : "🔊"; }
   const nav = e.target.closest("[data-nav]");
@@ -111,6 +124,7 @@ function fanHTML() {
   return cs.map((c, i) => cardHTML(c).replace('class="pc', `style="transform:translateX(-50%) rotate(${(i - 2) * 11}deg)" class="pc`)).join("");
 }
 function showHub() {
+  clearCoach();
   document.body.classList.remove("in-game");
   document.title = "Back Room · Scott's Game Room";
   run = null; slot = null;
@@ -136,6 +150,7 @@ function showHub() {
       <div><b class="num">${st.bestHand ? fmt(st.bestHand.score) : "–"}</b><span>best hand</span></div></div></section>
     <section class="panel"><h3>Today's Daily leaderboard</h3><div id="board"><p class="muted small">Loading…</p></div></section>
     <section class="panel"><h3>Settings</h3>
+      <div class="switch"><span>Show hints<br><small class="muted">Pointers for new players; turning it back on replays them</small></span><input type="checkbox" id="hintshub" ${prefs.hints ? "checked" : ""}></div>
       <div class="switch"><span>Four-colour deck<br><small class="muted">Blue ♦ and green ♣</small></span><input type="checkbox" id="four" ${prefs.four ? "checked" : ""}></div>
       <div class="switch" style="border:0"><span>Animation speed</span><div class="seg" id="speed" style="width:150px">${[1, 2, 4].map((v) => `<button data-v="${v}" class="${prefs.speed === v ? "on" : ""}">${v}x</button>`).join("")}</div></div>
     </section>
@@ -153,6 +168,7 @@ function showHub() {
     startGame();
   });
   app.querySelector("#four").addEventListener("change", (e) => setPref("four", e.target.checked));
+  app.querySelector("#hintshub").addEventListener("change", (e) => setHints(e.target.checked));
   app.querySelectorAll("#speed button").forEach((b) => b.addEventListener("click", () => {
     setPref("speed", Number(b.dataset.v)); app.querySelectorAll("#speed button").forEach((x) => x.classList.toggle("on", x === b));
   }));
@@ -243,7 +259,7 @@ function showSetup() {
 
 // ------------------------------------------------------------------ overlays
 function overlay(html, { onClose, cls = "" } = {}) {
-  closeOverlay();
+  closeOverlay(); clearCoach();
   const el = document.createElement("div");
   el.className = "overlay";
   el.innerHTML = `<div class="box ${cls}">${html}</div>`;
@@ -254,10 +270,11 @@ function overlay(html, { onClose, cls = "" } = {}) {
 function closeOverlay() { document.querySelectorAll(".overlay").forEach((o) => o.remove()); }
 function sheet(html) {
   document.querySelectorAll(".modal").forEach((m) => m.remove());
+  clearCoach();
   const m = document.createElement("div");
   m.className = "modal";
   m.innerHTML = `<div class="sheet detail">${html}</div>`;
-  m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-x]")) m.remove(); });
+  m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-x]")) { m.remove(); setTimeout(maybeCoach, 50); } });
   document.body.appendChild(m);
   return m;
 }
@@ -321,6 +338,7 @@ function tableHTML() {
       <div class="rt">of <b class="num">${fmt(target)}</b></div>
       <div class="total num" id="total"></div>
       <div class="preview" id="preview"></div>
+      <div class="need" id="need"></div>
     </div>
   </div></section>`;
 }
@@ -437,24 +455,39 @@ function updateSel() {
   const pv = document.getElementById("preview");
   const playBtn = document.getElementById("play"), discBtn = document.getElementById("discard");
   const canAct = run.phase === "play" && !busy;
-  if (playBtn) playBtn.disabled = !canAct || !sel.length || R.playsUsed >= R.plays;
-  if (discBtn) discBtn.disabled = !canAct || !sel.length || R.discards <= 0;
-  if (!pv || busy) return;
-  if (armed !== null) {
+  setNeed();
+  if (armed !== null && run.items[armed]) {
+    // Trick mode: pick the cards it changes, then Use or Cancel.
     const it = L.ITEMS[run.items[armed]];
-    setMode("idle");
-    pv.innerHTML = `<b>${esc(it.name)}</b>: pick ${it.max === 1 ? "1 card" : `up to ${it.max}`}, then tap it again`;
+    const ok = sel.length >= (it.min || 1) && sel.length <= it.max;
+    if (playBtn) { playBtn.textContent = `Use ${it.name}`; playBtn.disabled = !canAct || !ok; playBtn.classList.remove("go"); }
+    if (discBtn) { discBtn.textContent = "Cancel"; discBtn.disabled = !canAct; }
+    if (!pv || busy) return;
+    setMode("trick");
+    document.getElementById("handname").innerHTML = esc(it.name);
+    pv.innerHTML = `${esc(it.desc)}<br><b class="pick">${sel.length} of ${it.max} picked</b>${sel.length > it.max ? ` <span class="warn">too many</span>` : ""}`;
     return;
   }
-  document.getElementById("play")?.classList.remove("go");
-  if (!sel.length) { setMode("idle"); pv.innerHTML = run.phase === "play" ? `Tap cards to build a hand` : ""; showCalc(); return; }
+  if (armed !== null) armed = null;
+  if (playBtn) { playBtn.textContent = "Play hand"; playBtn.disabled = !canAct || !sel.length || R.playsUsed >= R.plays; }
+  if (discBtn) { discBtn.textContent = "Discard"; discBtn.disabled = !canAct || !sel.length || R.discards <= 0; }
+  if (!pv || busy) return;
+  playBtn?.classList.remove("go");
+  if (!sel.length) { setMode("idle"); pv.innerHTML = run.phase === "play" ? `Tap cards to build a hand` : ""; showCalc(); maybeCoach(); return; }
   const s = L.scorePlay(run, sel, { preview: true });
   const hv = L.handValues(run, s.type);
   setMode("sel");
   const clears = s.total + R.score >= R.target;
-  const pb = document.getElementById("play"); if (pb) pb.classList.toggle("go", clears);
+  playBtn?.classList.toggle("go", clears);
   pv.innerHTML = `<span class="est">≈ <b class="num">${fmt(s.total)}</b></span>${clears ? `<span class="clr">clears it</span>` : ""}`;
   showCalc(s.type, hv.chips, hv.mult, hv.level);
+  maybeCoach();
+}
+/** The score-to-beat line that stays visible while you pick and score. */
+function setNeed() {
+  const R = run.rnd, n = document.getElementById("need"); if (!R || !n) return;
+  const left = Math.max(0, R.target - R.score);
+  n.innerHTML = left ? `<b class="num">${fmt(R.score)}</b> of ${fmt(R.target)} · need <b class="num">${fmt(left)}</b>` : `<b class="num">${fmt(R.score)}</b> of ${fmt(R.target)} · <span class="ok">cleared</span>`;
 }
 function showCalc(type, chips, mult, level) {
   const hn = document.getElementById("handname"), c = document.getElementById("cchips"), m = document.getElementById("cmult");
@@ -483,7 +516,7 @@ function bindRack(root) {
   const end = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null;
-    if (!d.moved) { showCharDetail(d.i); return; }
+    if (!d.moved) { coachDone("chars"); showCharDetail(d.i); return; }
     const w = d.el.offsetWidth + 5;
     const to = Math.max(0, Math.min(run.chars.length - 1, d.i + Math.round((e.clientX - d.x0) / w)));
     L.moveChar(run, d.i, to); persist();
@@ -502,13 +535,16 @@ function refreshRack() {
   const tmp = document.createElement("div"); tmp.innerHTML = rackHTML();
   old.replaceWith(tmp.firstElementChild);
   bindRack(document.getElementById("game"));
+  if (!busy) { coachKey = null; maybeCoach(); }
 }
 function refreshMoney() { const m = document.getElementById("money"); if (m) m.textContent = `$${run.money}`; }
 
 function showCharDetail(i) {
   const ch = run.chars[i]; if (!ch) return;
   const m = sheet(`${bigChar(ch.id, "", run, ch)}
-    <p class="muted small" style="margin:.2rem 0">Characters score left to right. Drag tiles to reorder, or move this one here.</p>
+    <p class="muted small" style="margin:.2rem 0">${L.charKind(ch.id) === "x" ? "A multiplier: it multiplies everything to its left, so it belongs to the right of any +mult regulars."
+      : L.charKind(ch.id) === "+" ? "An adder: put it left of any × regulars so they multiply it too."
+      : "Scores as cards are counted, so its position doesn't matter."} Drag tiles to reorder.</p>
     <div class="btns"><button id="ml" ${i === 0 ? "disabled" : ""}>‹ Move left</button><button id="mr" ${i === run.chars.length - 1 ? "disabled" : ""}>Move right ›</button></div>
     <div class="btns"><button class="danger" id="sell">Sell for $${sellPrice(ch)}</button><button data-x>Close</button></div>`);
   m.querySelector("#ml").addEventListener("click", () => { L.moveChar(run, i, i - 1); persist(); closeSheet(); refreshRack(); });
@@ -521,38 +557,108 @@ function showCharDetail(i) {
 function itemTap(i) {
   const key = run.items[i]; if (!key) return;
   const it = L.ITEMS[key];
-  if (armed === i) { // second tap on an armed Trick: use it
-    const r = L.useItem(run, i, sel);
-    if (r.error) { toast(esc(r.error)); return; }
-    armed = null; sfx.big(); persist();
-    toast(`${esc(it.name)}!`, "gold");
-    sel = []; refreshRack(); layoutHand(); updateSel(); refreshPile();
+  if (it.kind === "trick" && run.phase === "play") {
+    armed = armed === i ? null : i;   // tap again to put it away
+    coachDone("trickitem");
+    sfx.tap(); refreshRack(); updateSel();
     return;
   }
   const m = sheet(`${bigItem(key)}
-    <div class="btns"><button class="primary" id="use">${it.kind === "tip" ? "Use now" : run.phase === "play" ? "Use on cards" : "Use in a round"}</button><button data-x>Close</button></div>`);
+    ${it.kind === "trick" ? `<p class="muted small">Use Tricks during a round: tap it, pick cards in your hand, then tap Use.</p>` : ""}
+    <div class="btns"><button class="primary" id="use">${it.kind === "tip" ? "Use now" : "Use in a round"}</button><button data-x>Close</button></div>`);
   const use = m.querySelector("#use");
-  if (it.kind === "trick" && run.phase !== "play") use.disabled = true;
+  if (it.kind === "trick") use.disabled = true;
   use.addEventListener("click", () => {
     closeSheet();
-    if (it.kind === "tip") {
-      const r = L.useItem(run, i);
-      if (r.error) return toast(esc(r.error));
-      sfx.big(); persist();
-      toast(`${esc(L.HANDS[r.leveled].name)} → Lv ${r.level}`, "blue");
-      refreshRack(); updateSel();
-      if (run.phase === "shop") renderShop();
-      return;
-    }
-    if (sel.length >= (it.min || 1) && sel.length <= it.max) {
-      const r = L.useItem(run, i, sel);
-      if (r.error) return toast(esc(r.error));
-      sfx.big(); persist(); toast(`${esc(it.name)}!`, "gold");
-      sel = []; refreshRack(); layoutHand(); updateSel(); refreshPile();
-    } else { armed = i; refreshRack(); updateSel(); }
+    const r = L.useItem(run, i);
+    if (r.error) return toast(esc(r.error));
+    coachDone("tipitem");
+    sfx.big(); persist();
+    toast(`${esc(L.HANDS[r.leveled].name)} → Lv ${r.level}`, "blue");
+    refreshRack(); updateSel();
+    if (run.phase === "shop") renderShop();
   });
 }
-function refreshPile() { const p = document.getElementById("pile"); if (p && run.rnd) p.textContent = `${run.rnd.pile.length}/${run.deck.length}`; }
+function refreshPile() { const p = document.getElementById("pile"); if (p && run.rnd) p.textContent = run.rnd.pile.length; }
+
+// ---- hints: one bubble at a time, each shown once, all switchable off
+let coachKey = null, orderSnoozed = "";
+const orderSig = () => `${run.seed}:${run.round}:${run.chars.map((c) => c.id).join(",")}`;
+function clearCoach() {
+  document.querySelectorAll(".br-coach").forEach((c) => c.remove());
+  document.querySelectorAll(".suggest, .wrong").forEach((e) => e.classList.remove("suggest", "wrong"));
+  coachKey = null;
+}
+function coachDone(key) {
+  if (!prefs.seen[key]) { prefs.seen[key] = true; save(K.prefs, prefs); }
+  if (coachKey === key) clearCoach();
+}
+function nextCoach() {
+  const R = run.rnd, seen = prefs.seen;
+  if (run.phase === "play" && R) {
+    const prob = L.orderProblem(run);
+    if (prob && orderSnoozed !== orderSig()) {
+      const x = L.CHARACTERS[run.chars[prob.x].id].name, a = L.CHARACTERS[run.chars[prob.add].id].name;
+      return { key: "order", target: `#chars [data-ch="${prob.x}"]`, wrong: prob.x, fix: true,
+        text: `<b>${esc(x)}</b> multiplies (×). Regulars score left to right, so put it to the right of <b>${esc(a)}</b> (+) and it multiplies that too.` };
+    }
+    if (armed !== null) return null;
+    if (!seen.tap && !sel.length) return { key: "tap", target: "#hand", suggest: true };
+    if (!seen.play && sel.length) return { key: "play", target: "#stage .ring", pulse: "#play", text: "This is what your cards are worth. When you're happy, tap the glowing <b>Play hand</b> button. Fill the dial to the target before your blue chips run out." };
+    if (!seen.discard && R.playsUsed >= 1 && R.discards > 0 && !sel.length) return { key: "discard", target: "#sDisc", text: "Bad cards? Select some and tap <b>Discard</b> to swap them for new ones. Each swap costs a red chip." };
+    if (!seen.chars && run.chars.length) return { key: "chars", target: "#chars .ch", text: "These are your <b>regulars</b>. Each boosts your score, from left to right. Tap one to see what it does." };
+    if (!seen.tipitem && run.items.some((k) => L.ITEMS[k].kind === "tip")) return { key: "tipitem", target: ".items .it.tip", text: "Blue chips are <b>Tips</b>. Tap one to level up that hand for the rest of the run." };
+    if (!seen.trickitem && run.items.some((k) => L.ITEMS[k].kind === "trick")) return { key: "trickitem", target: ".items .it.trick", text: "Purple cards are <b>Tricks</b>. Tap one, pick the cards it changes, then tap Use." };
+  }
+  if (run.phase === "shop" && !seen.shop) return { key: "shop", target: ".offers", text: "Spend your winnings here. Every <b>$5</b> you keep earns <b>$1</b> interest after the next round (up to $5)." };
+  return null;
+}
+function maybeCoach() {
+  if (!run || !prefs.hints || busy || document.querySelector(".overlay, .modal")) { if (!prefs.hints) clearCoach(); return; }
+  const c = nextCoach();
+  if (!c) return clearCoach();
+  if (coachKey === c.key && document.querySelector(".br-coach")) return;
+  clearCoach();
+  const target = document.querySelector(c.target); if (!target) return;
+  if (c.suggest) {
+    // Point at a real pair (or the best cards) in this hand.
+    const R = run.rnd, by = {};
+    R.held.forEach((id) => { const card = run.cards[id]; if (!card.stone) (by[card.r] = by[card.r] || []).push(id); });
+    const pair = Object.values(by).filter((g) => g.length >= 2).sort((a, b) => run.cards[b[0]].r - run.cards[a[0]].r)[0];
+    if (pair) {
+      pair.slice(0, 2).forEach((id) => document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`)?.classList.add("suggest"));
+      c.text = `Tap cards to build a poker hand. Try the glowing pair of <b>${esc(L.rankName(run.cards[pair[0]].r))}s</b>.`;
+    } else c.text = "Tap up to 5 cards to build a poker hand. Pairs, straights and flushes score more.";
+  }
+  if (c.pulse) document.querySelector(c.pulse)?.classList.add("suggest");
+  if (c.wrong !== undefined) document.querySelector(`#chars [data-ch="${c.wrong}"]`)?.classList.add("wrong");
+  const el = document.createElement("div");
+  el.className = "br-coach";
+  el.innerHTML = `<div class="br-cmsg">${c.text}</div><div class="br-cbtns">
+    ${c.fix ? `<button class="primary small" data-fix>Fix the order</button><button class="small" data-ok>Not now</button>` : `<button class="small" data-ok>Got it</button>`}
+    <button class="small ghost" data-off>Hide hints</button></div><i class="br-carrow"></i>`;
+  el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-fix]")) { L.bestOrder(run); persist(); clearCoach(); sfx.score(); refreshRack(); toast("Best order", "gold"); updateSel(); }
+    else if (e.target.closest("[data-ok]")) { if (c.key === "order") { orderSnoozed = orderSig(); clearCoach(); } else coachDone(c.key); maybeCoach(); }
+    else if (e.target.closest("[data-off]")) { setHints(false); toast("Hints off · turn on under ?"); }
+  });
+  document.body.appendChild(el);
+  coachKey = c.key;
+  placeCoach(el, target);
+}
+function placeCoach(el, target) {
+  const r = target.getBoundingClientRect(), w = Math.min(300, innerWidth - 24);
+  el.style.width = `${w}px`;
+  const cx = r.left + r.width / 2;
+  const left = Math.max(12, Math.min(innerWidth - w - 12, cx - w / 2));
+  el.style.left = `${left}px`;
+  const h = el.offsetHeight;
+  const above = r.top - h - 14 > 8;
+  el.style.top = `${above ? r.top - h - 12 : r.bottom + 12}px`;
+  el.classList.toggle("below", !above);
+  el.querySelector(".br-carrow").style.left = `${Math.max(16, Math.min(w - 16, cx - left))}px`;
+}
+addEventListener("resize", () => { const el = document.querySelector(".br-coach"); if (el) { coachKey = null; maybeCoach(); } });
 
 // ---- scoring show
 function pop(anchor, text, cls) {
@@ -585,8 +691,20 @@ async function countUp(el, to, ms = 500) {
   });
 }
 
+function useArmed() {
+  const i = armed, it = L.ITEMS[run.items[i]];
+  const r = L.useItem(run, i, sel);
+  if (r.error) { toast(esc(r.error)); return; }
+  armed = null; sfx.big(); persist();
+  toast(`${esc(it.name)}!`, "gold");
+  const changed = new Set(r.added ? [] : sel);
+  sel = []; refreshRack(); layoutHand(); refreshPile(); updateSel();
+  document.querySelectorAll("#hand .pc").forEach((c) => { if (changed.has(c.dataset.id)) c.animate([{ transform: "rotateY(90deg)" }, { transform: "none" }], { duration: 320 / prefs.speed }); });
+}
 async function doPlay() {
+  if (armed !== null) return useArmed();
   if (busy || !sel.length || run.phase !== "play") return;
+  coachDone("tap"); coachDone("play"); clearCoach();
   busy = true; skipping = false; armed = null;
   const ids = sel.slice(); sel = [];
   const R = run.rnd;
@@ -677,7 +795,9 @@ async function doPlay() {
 }
 
 async function doDiscard() {
+  if (armed !== null) { armed = null; refreshRack(); updateSel(); return; }
   if (busy || !sel.length || run.phase !== "play") return;
+  coachDone("discard"); clearCoach();
   busy = true;
   const ids = sel.slice(); sel = []; armed = null;
   const heldBefore = new Set(run.rnd.held);
@@ -811,10 +931,12 @@ function renderShop() {
   });
   g.querySelector("#next").addEventListener("click", () => {
     if (run.items.some((k) => L.ITEMS[k].kind === "tip")) toast("You still have a Tip to use", "blue");
+    coachDone("shop");
     L.nextRound(run); persist(); sel = []; sfx.turn();
     renderPlay();
   });
   g.querySelector("#sbx")?.addEventListener("click", showSandbox);
+  coachKey = null; maybeCoach();
 }
 function offerDetail(i) {
   const o = run.shop.offers[i]; if (!o || o.sold) return;
