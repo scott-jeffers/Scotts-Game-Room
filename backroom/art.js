@@ -149,6 +149,6 @@ export function chipSVG(fill, label = "", ring = "#f4efe2") {
     ${label ? `<text x="20" y="24.5" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="900" font-size="12" fill="${ring}">${label}</text>` : ""}</svg>`;
 }
 
-export const FAM_ABBR = { pairs: "PR", sets: "SET", straights: "STR", flushes: "FL", high: "HC" };
+export const FAM_ABBR = { pairs: "2", sets: "3+", straights: "STR", flushes: "FL", high: "HC" };
 export const HAND_ABBR = { high: "HC", pair: "PR", twopair: "2P", trips: "3K", straight: "ST", flush: "FL", full: "FH", quads: "4K", sflush: "SF", five: "5K" };
 export const TRICK_GLYPH = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠", copy: "⧉", burn: "✂", rankup: "↑", gold: "$", glass: "◇", steel: "▣", lucky: "☘", wild: "✱", stone: "◼" };

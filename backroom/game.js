@@ -82,7 +82,7 @@ const RULES = `<h2>How to play Back Room</h2>
   <li>Play 1 to 5 cards. The best poker hand among them scores: <b style="color:var(--chips)">chips</b> × <b style="color:var(--mult)">mult</b>.</li>
   <li>Only the cards that make the hand add their chips. A, K, Q, J are worth 11, 10, 10, 10.</li>
   <li><b>Regulars</b> (up to 5) add chips, mult or <b style="color:var(--xmult)">× mult</b>. They score left to right, so multipliers go on the right. New ones sit in the best spot for you.</li>
-  <li>Hands level up in <b>families</b>: Pairs (Pair, Two Pair), Sets, Straights, Flushes. After each round the house lets you level one. At levels 3, 5, 8 and 12 a family earns <b>mastery</b>: ×1.5, ×2, ×3, ×4.</li>
+  <li>Hands level up in <b>families</b>: Pairs (Pair, Two Pair), Three of a Kind+ (Three of a Kind, Full House, Four and Five of a Kind), Straights, Flushes. After each round the house lets you level one. At levels 3, 5, 8 and 12 a family earns <b>mastery</b>: ×1.5, ×2, ×3, ×4.</li>
   <li>Spend money in the shop on regulars, Tips, Tricks, card packs and <b>House Perks</b> (permanent upgrades). You earn $1 interest for every $5 you keep (up to $5).</li>
   <li><b>High Roller</b> rounds (3, 6 and 8) add a twist, shown before you play.</li>
   <li><b>Free Run</b>: practise, retry lost rounds, try decks and stakes. <b>Daily</b>: one attempt, same deal for everyone.</li>
@@ -546,7 +546,7 @@ function setNeed() {
 function showCalc(type, chips, mult, level, mastery = 1) {
   const hn = document.getElementById("handname"), c = document.getElementById("cchips"), m = document.getElementById("cmult");
   if (!hn) return;
-  hn.innerHTML = type ? `${esc(L.HANDS[type].name)}<small>Lv ${level}${mastery > 1 ? ` · <i class="mxs">×${fmtM(mastery)}</i>` : ""}</small>` : "";
+  hn.innerHTML = type ? `${esc(L.HANDS[type].name)}<small>${L.FAMILIES[L.familyOf(type)].name !== L.HANDS[type].name ? `${esc(L.FAMILIES[L.familyOf(type)].name)} ` : ""}Lv ${level}${mastery > 1 ? ` · <i class="mxs">×${fmtM(mastery)}</i>` : ""}</small>` : "";
   c.parentElement.classList.toggle("idle", !type);
   c.textContent = type ? fmt(chips) : "0";
   m.textContent = type ? fmtM(mult) : "0";
@@ -931,7 +931,7 @@ function tipChoiceHTML() {
       const h = F.hands[0], now = L.handValues(run, h);
       const after = { chips: now.chips + F.up[0], mult: now.mult + F.up[1] };
       const hits = nm && nm.at === lv + 1;
-      return `<button class="tcopt" data-tip="${i}">${famChip(f, 46)}<b>${esc(F.name)}</b><small>Lv ${lv} → ${lv + 1}</small>
+      return `<button class="tcopt" data-tip="${i}">${famChip(f, 46)}<b>${esc(F.name)}</b><span class="tchands">${esc(F.short)}</span><small>Lv ${lv} → ${lv + 1}</small>
         <span class="tcnum num">${fmt(now.chips)}×${fmtM(now.mult)} → <b>${fmt(after.chips)}×${fmtM(after.mult)}</b></span>
         ${hits ? `<span class="tcm">Mastery ×${fmtM(nm.x)}!</span>` : nm ? `<span class="tcn">×${fmtM(nm.x)} at Lv ${nm.at}</span>` : ""}</button>`;
     }).join("")}</div></div>`;
@@ -974,7 +974,7 @@ function showHands() {
       ${F.hands.map((h) => { const v = L.handValues(run, h); return `<div class="famhand"><span>${esc(L.HANDS[h].name)}</span><span class="num"><i class="c">${fmt(v.chips)}</i> × <i class="m">${fmtM(v.mult)}</i>${v.mastery > 1 ? ` × <i class="x">${fmtM(v.mastery)}</i>` : ""}</span></div>`; }).join("")}
       <small class="muted">+${F.up[0]} chips, +${F.up[1]} mult a level · ${nm ? `×${fmtM(nm.x)} at Lv ${nm.at}` : "fully mastered"} · played ${played}×</small></div></div>`;
   }).join("");
-  sheet(`<h3 style="color:var(--brass-2)">Your hands</h3><p class="muted small" style="margin:.1rem 0 .6rem">Hands level up in families. Mastery multiplies every hand in the family.</p>${rows}<button class="primary big" data-x>Close</button>`);
+  sheet(`<h3 style="color:var(--brass-2)">Your hands</h3><p class="muted small" style="margin:.1rem 0 .6rem">Hands level up in families: levelling a family boosts every hand listed under it. Mastery multiplies them all.</p>${rows}<button class="primary big" data-x>Close</button>`);
 }
 
 // ------------------------------------------------------------------ shop
@@ -998,7 +998,7 @@ function renderShop() {
         <span class="pk-p">${S.perk.sold ? "Owned" : run.sandbox ? "free" : `$${S.perk.price}`}</span></button>` : ""}
       ${(run.perks || []).length ? `<div class="owned-perks">${run.perks.map((k) => `<span>✦ ${esc(L.PERKS[k].name)}</span>`).join("")}</div>` : ""}
       ${S.tippack ? `<h3>Tip pack <small>${S.tippack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.tippack.price}`} · level up one family now`}</small></h3>
-      <div class="tippack ${S.tippack.taken ? "taken" : ""}" id="tippack">${S.tippack.fams.map((f, i) => `<button data-tp="${i}" ${afford(S.tippack.price) && !S.tippack.taken ? "" : "disabled"}>${famChip(f, 40)}<b>${esc(L.FAMILIES[f].name)}</b><small>Lv ${L.famLevel(run, f)} → ${L.famLevel(run, f) + 1}</small></button>`).join("")}</div>` : ""}
+      <div class="tippack ${S.tippack.taken ? "taken" : ""}" id="tippack">${S.tippack.fams.map((f, i) => `<button data-tp="${i}" ${afford(S.tippack.price) && !S.tippack.taken ? "" : "disabled"}>${famChip(f, 40)}<b>${esc(L.FAMILIES[f].name)}</b><span class="tchands">${esc(L.FAMILIES[f].short)}</span><small>Lv ${L.famLevel(run, f)} → ${L.famLevel(run, f) + 1}</small></button>`).join("")}</div>` : ""}
       <h3>Card pack <small>${S.pack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.pack.price}`} · tap one card to add it to your deck`}</small></h3>
       <div class="pack ${S.pack.taken ? "taken" : ""}" id="pack">${S.pack.cards.map((c, i) => `<div data-k="${i}">${cardHTML({ ...c, id: `pk${i}` })}</div>`).join("")}</div>
     </div>

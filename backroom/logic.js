@@ -86,11 +86,11 @@ export const HANDS = {
 export const HAND_ORDER = ["high", "pair", "twopair", "trips", "straight", "flush", "full", "quads", "sflush", "five"];
 /** Each family: what one level adds to every hand in it, and its mastery milestones. */
 export const FAMILIES = {
-  pairs:     { name: "Pairs",     hands: ["pair", "twopair"],               up: [15, 1], color: "#3a8dde" },
-  sets:      { name: "Sets",      hands: ["trips", "full", "quads", "five"], up: [25, 2], color: "#c8242f" },
-  straights: { name: "Straights", hands: ["straight", "sflush"],            up: [30, 2], color: "#2e9d55" },
-  flushes:   { name: "Flushes",   hands: ["flush", "sflush"],               up: [20, 2], color: "#8f2b5c" },
-  high:      { name: "High Card", hands: ["high"],                          up: [15, 1], color: "#6b6b6b" },
+  pairs:     { name: "Pairs",            short: "Pair · Two Pair",                      hands: ["pair", "twopair"],               up: [15, 1], color: "#3a8dde" },
+  sets:      { name: "Three of a Kind+", short: "Three of a Kind · Full House · Four or Five of a Kind", hands: ["trips", "full", "quads", "five"], up: [25, 2], color: "#c8242f" },
+  straights: { name: "Straights",        short: "Straight · Straight Flush",            hands: ["straight", "sflush"],            up: [30, 2], color: "#2e9d55" },
+  flushes:   { name: "Flushes",          short: "Flush · Straight Flush",               hands: ["flush", "sflush"],               up: [20, 2], color: "#8f2b5c" },
+  high:      { name: "High Card",        short: "No matching cards",                    hands: ["high"],                          up: [15, 1], color: "#6b6b6b" },
 };
 export const FAMILY_ORDER = ["pairs", "sets", "straights", "flushes", "high"];
 /** Mastery: at these levels every hand in the family gets a multiplier on top. */
@@ -222,17 +222,17 @@ export const CHARACTERS = {
   heiress:   { name: "The Heiress", rarity: "R", price: 9, arch: "Flush", desc: "x3 mult on a Flush.",
     after: (x) => { if (x.contains("flush")) x.xmult(3); } },
   // ---- Sets
-  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Sets", desc: "+8 mult if the hand contains a pair.",
+  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Matching ranks", desc: "+8 mult if the hand contains a pair.",
     after: (x) => { if (x.pair) x.mult(8); } },
-  landlord:  { name: "The Landlord", rarity: "C", price: 5, arch: "Sets", desc: "+80 chips on Three of a Kind or bigger sets.",
+  landlord:  { name: "The Landlord", rarity: "C", price: 5, arch: "Matching ranks", desc: "+80 chips on Three of a Kind, Full House, or Four or Five of a Kind.",
     after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.chips(80); } },
-  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Sets", desc: "x1.5 mult if the hand contains a pair.",
+  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Matching ranks", desc: "x1.5 mult if the hand contains a pair.",
     after: (x) => { if (x.pair) x.xmult(1.5); } },
-  bookie:    { name: "The Bookie", rarity: "U", price: 6, arch: "Sets", desc: "x2 mult on Two Pair or Full House.",
+  bookie:    { name: "The Bookie", rarity: "U", price: 6, arch: "Matching ranks", desc: "x2 mult on Two Pair or Full House.",
     after: (x) => { if (x.type === "twopair" || x.type === "full") x.xmult(2); } },
-  syndicate: { name: "The Syndicate", rarity: "U", price: 7, arch: "Sets", desc: "x2 mult on Three of a Kind or bigger sets.",
+  syndicate: { name: "The Syndicate", rarity: "U", price: 7, arch: "Matching ranks", desc: "x2 mult on Three of a Kind, Full House, or Four or Five of a Kind.",
     after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.xmult(2); } },
-  godfather: { name: "The Godfather", rarity: "R", price: 9, arch: "Sets", desc: "x3 mult on Full House, Four or Five of a Kind.",
+  godfather: { name: "The Godfather", rarity: "R", price: 9, arch: "Matching ranks", desc: "x3 mult on Full House, Four or Five of a Kind.",
     after: (x) => { if (["full", "quads", "five"].includes(x.type)) x.xmult(3); } },
   // ---- Straights
   shooter:   { name: "Straight Shooter", rarity: "C", price: 5, arch: "Straights", desc: "+12 mult on a Straight.",
