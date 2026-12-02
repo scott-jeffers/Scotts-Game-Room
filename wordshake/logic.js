@@ -90,12 +90,22 @@ export function solve(board, size, dict) {
   return found;
 }
 
+// ---------- modes ----------
+// classic: everyone hunts their own list; shared words are crossed out at the end.
+// royale:  Battle Royale — one shared pool. The first player to find a word claims it; it's gone for everyone else.
+// turns:   Last Word Standing — take turns playing one unused word each. Run out of time and you're out.
+export const MODES = ["classic", "royale", "turns"];
+export const TURN_MIN = 6;                             // seconds: the turn clock never shrinks below this
+export const turnBase = (s) => (s.speed ? 12 : 20);   // seconds per turn on the first lap
+
 // ---------- state ----------
 export function newState(players, options = {}, now = Date.now(), board = null) {
   const size = options.big ? 5 : 4;
   const s = {
     v: 1,
+    mode: MODES.includes(options.mode) ? options.mode : "classic",
     size,
+    speed: !!options.speed,
     duration: options.speed ? 90 : 180,
     keepShared: !!options.keepShared,
     order: players.map((p) => p.uid),
@@ -114,27 +124,124 @@ export function startRound(s, now, board = null) {
   s.endAt = s.startAt + s.duration * 1000;
   s.phase = "play";
   s.found = {};
+  s.claims = {}; // word -> uid (royale + turns)
   delete s.result;
+  delete s.winner;
+  if (s.mode === "turns") {
+    s.alive = s.order.slice();
+    s.out = [];               // knocked-out players, first out first
+    s.plays = 0;              // words played this round
+    s.turnNo = 0;             // bumps on every turn change (play or knock-out)
+    s.turn = s.order[(s.round - 1) % s.order.length]; // a different player starts each round
+    s.turnSecs = turnBase(s);
+    s.turnStart = s.startAt;
+    s.turnEnd = s.startAt + s.turnSecs * 1000;
+    s.endAt = s.startAt;      // unused in turns mode
+  }
   return s;
 }
 
 export function normalize(s) {
+  s.mode = s.mode || "classic";
   s.found = s.found || {};
+  s.claims = s.claims || {};
   s.totals = s.totals || {};
   s.bots = s.bots || {};
+  if (s.mode === "turns") { s.alive = s.alive || []; s.out = s.out || []; s.plays = s.plays || 0; s.turnNo = s.turnNo || 0; }
   for (const u of s.order) { s.found[u] = s.found[u] || {}; s.totals[u] = s.totals[u] || 0; }
   return s;
 }
 
-/** Add a word for uid. Returns the new state, or undefined if it doesn't count. */
+/** Add a word for uid (classic + royale). Returns the new state, or undefined if it doesn't count. */
 export function submit(s, uid, word, now) {
   normalize(s);
-  if (s.phase !== "play" || !s.order.includes(uid)) return undefined;
+  if (s.mode === "turns" || s.phase !== "play" || !s.order.includes(uid)) return undefined;
   if (now < s.startAt - 500 || now > s.endAt + GRACE) return undefined;
   if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size) || s.found[uid][word]) return undefined;
+  if (s.mode === "royale" && s.claims[word]) return undefined; // somebody beat you to it
   if (!findPath(s.board, s.size, word)) return undefined;
   s.found[uid][word] = Math.max(0, Math.round((now - s.startAt) / 100)); // tenths of a second into the round
+  if (s.mode === "royale") s.claims[word] = uid;
   return s;
+}
+
+// ---------- Last Word Standing (turns) ----------
+/** Turn length: shrinks by a second for every full lap of the table (at least 3 words per "lap"). */
+export function turnSecsFor(s) {
+  const lap = Math.floor((s.plays || 0) / Math.max(3, s.alive.length));
+  return Math.max(TURN_MIN, turnBase(s) - lap);
+}
+/** Next living player after `from` in seat order (`from` may already be out). */
+export function nextAlive(s, from) {
+  const n = s.order.length, i = s.order.indexOf(from);
+  for (let k = 1; k <= n; k++) { const u = s.order[(i + k) % n]; if (s.alive.includes(u)) return u; }
+  return null;
+}
+function nextTurn(s, from, now) {
+  s.turn = nextAlive(s, from);
+  s.turnNo += 1;
+  s.turnSecs = turnSecsFor(s);
+  s.turnStart = now;
+  s.turnEnd = now + s.turnSecs * 1000;
+}
+
+/** Play a word on your turn. */
+export function play(s, uid, word, now) {
+  normalize(s);
+  if (s.mode !== "turns" || s.phase !== "play" || s.turn !== uid) return undefined;
+  if (now < s.turnStart - 500 || now > s.turnEnd + GRACE) return undefined;
+  if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size) || s.claims[word]) return undefined;
+  if (!findPath(s.board, s.size, word)) return undefined;
+  s.claims[word] = uid;
+  s.found[uid][word] = Math.max(0, Math.round((now - s.startAt) / 100));
+  s.plays += 1;
+  nextTurn(s, uid, now);
+  return s;
+}
+
+function knockOut(s, uid, now) {
+  s.alive = s.alive.filter((u) => u !== uid);
+  s.out.push(uid);
+  const solo = s.order.length === 1;
+  if (s.alive.length <= (solo ? 0 : 1)) return finishTurns(s);
+  nextTurn(s, uid, now);
+  return s;
+}
+
+/** The player whose clock ran out is knocked out. Idempotent: anyone may call it. */
+export function timeout(s, now) {
+  normalize(s);
+  if (s.mode !== "turns" || s.phase !== "play" || now < s.turnEnd + GRACE) return undefined;
+  return knockOut(s, s.turn, now);
+}
+
+/** Give up on your own turn ("I'm stuck"). */
+export function forfeit(s, uid, now) {
+  normalize(s);
+  if (s.mode !== "turns" || s.phase !== "play" || s.turn !== uid || now < s.turnStart - 500) return undefined;
+  return knockOut(s, uid, now);
+}
+
+function finishTurns(s) {
+  s.phase = "done";
+  const r = turnResults(s);
+  s.result = Object.fromEntries(r.map((p) => [p.uid, p.score]));
+  if (s.order.length === 1) {
+    const u = s.order[0];
+    s.totals[u] = Math.max(s.totals[u] || 0, r[0].score); // solo: best run
+  } else if (s.alive[0]) {
+    s.totals[s.alive[0]] += 1; // multiplayer: rounds won
+    s.winner = s.alive[0];
+  }
+  return s;
+}
+
+/** Turns-mode ranking: survivor first, then most recently knocked out. Score = words played. */
+export function turnResults(s) {
+  const base = Object.fromEntries(results(s).map((r) => [r.uid, r]));
+  const rank = [...s.alive, ...s.out.slice().reverse()];
+  for (const u of s.order) if (!rank.includes(u)) rank.push(u);
+  return rank.map((u) => base[u]);
 }
 
 /** Per-player results for the current round. */
@@ -147,14 +254,15 @@ export function results(s) {
       const shared = count[w] > 1;
       return { w, shared, pts: shared && !s.keepShared ? 0 : pointsFor(w), at: s.found[uid][w] };
     }).sort((a, b) => b.pts - a.pts || b.w.length - a.w.length || a.w.localeCompare(b.w));
-    return { uid, name: s.names[uid], words, score: words.reduce((t, x) => t + x.pts, 0) };
+    const score = s.mode === "turns" ? words.length : words.reduce((t, x) => t + x.pts, 0);
+    return { uid, name: s.names[uid], words, score };
   });
 }
 
 /** Close the round once the clock runs out. Idempotent. */
 export function endRound(s, now) {
   normalize(s);
-  if (s.phase !== "play" || now < s.endAt + GRACE) return undefined;
+  if (s.mode === "turns" || s.phase !== "play" || now < s.endAt + GRACE) return undefined;
   const r = results(s);
   s.result = Object.fromEntries(r.map((p) => [p.uid, p.score]));
   for (const p of r) s.totals[p.uid] = (s.totals[p.uid] || 0) + p.score;
@@ -206,7 +314,32 @@ export function botStep(s, uid, plan, now) {
   if (s.phase !== "play" || now > s.endAt) return undefined;
   let changed = false;
   for (const { w, at } of plan) {
-    if (s.startAt + at <= now && !s.found[uid][w]) { s.found[uid][w] = Math.round(at / 100); changed = true; }
+    if (s.startAt + at > now || s.found[uid][w]) continue;
+    if (s.mode === "royale") { if (s.claims[w]) continue; s.claims[w] = uid; } // already grabbed by someone else
+    s.found[uid][w] = Math.round(at / 100); changed = true;
   }
   return changed ? s : undefined;
+}
+
+// Last Word Standing bots. `base` = chance of finding something on a fresh board; it drops once fewer
+// than `k` words they'd know are left. `think` = seconds before they play.
+const TBOT = {
+  easy:   { maxLen: 5,  rare: 0.0,  base: 0.85, k: 14, think: [4, 12] },
+  medium: { maxLen: 7,  rare: 0.12, base: 0.93, k: 7,  think: [2.5, 9] },
+  hard:   { maxLen: 16, rare: 0.35, base: 0.98, k: 3,  think: [1.5, 6] },
+};
+
+/** A bot's move for the current turn: { w, at } (ms after turnStart), or null if it's stumped. Deterministic. */
+export function botTurn(s, uid, level, words, info) {
+  const cfg = TBOT[level] || TBOT.medium;
+  const rand = rng(hash(uid + ":" + s.round + ":" + s.turnNo + s.board.join("")));
+  const pool = [...words].filter((w) => !s.claims[w] && !info.hidden(w) && w.length <= cfg.maxLen && w.length >= minLen(s.size))
+    .sort().filter((w) => info.common(w) || rand() < cfg.rare);
+  const chance = pool.length ? cfg.base * Math.min(1, pool.length / cfg.k) : 0;
+  if (rand() >= chance) return null;
+  const w = pool.map((x) => ({ x, k: rand() ** (1 / (x.length <= 4 ? 3 : x.length === 5 ? 2 : 1)) }))
+    .sort((a, b) => b.k - a.k)[0].x;
+  const [lo, hi] = cfg.think;
+  const at = Math.min((lo + rand() * (hi - lo)) * 1000, s.turnSecs * 1000 - 1200);
+  return { w, at: Math.max(800, Math.round(at)) };
 }

@@ -182,3 +182,38 @@
 .ws-pc.missed .wchip.on { background: var(--accent); color: var(--accent-ink); }
 .ws-res .headline { display: inline-block; }
 .ws-res .headline.pop { animation: wpop .45s cubic-bezier(.3, 1.8, .5, 1); color: var(--accent); }
+
+/* ---------- Battle Royale + Last Word Standing ---------- */
+.wp { border-left: 4px solid var(--pc, var(--line)); }
+.wp.turn { border-color: var(--pc); box-shadow: 0 0 0 1px var(--pc), 0 0 14px color-mix(in srgb, var(--pc) 45%, transparent); }
+.wp.turn .nm::before { content: "▶ "; color: var(--pc); }
+.wp.out { opacity: .45; }
+.wp.out .nm { text-decoration: line-through; }
+
+/* the shared word feed: every chip wears its owner's colour */
+.wchip i { font-style: normal; font-size: .68em; font-weight: 700; display: inline-grid; place-items: center; width: 1.35em; height: 1.35em;
+  border-radius: 50%; background: var(--pc); color: #1a1326; margin-right: .2em; letter-spacing: 0; align-self: center; }
+.wchip.mine { border-color: var(--pc); }
+.wchip.theirs { opacity: .78; }
+.wchip.theirs-pop { animation: chipin .4s cubic-bezier(.3, 1.8, .5, 1); background: color-mix(in srgb, var(--pc) 25%, var(--panel-2)); border-color: var(--pc); opacity: 1; }
+
+/* a word that someone else already has */
+.ws { --taken: #b28bff; }
+.ws-word.live.taken .txt { background: #b28bff22; color: var(--taken); text-decoration: line-through; }
+.ws-word.fb.taken .txt { background: var(--taken); color: #1a1030; animation: shakex .4s; }
+.ws-word.fb.other .txt { background: color-mix(in srgb, var(--pc) 22%, transparent); color: var(--pc); font-size: 1.15rem; animation: wpop .35s cubic-bezier(.3, 1.8, .5, 1); }
+.ws-board[data-st="taken"] .wt.sel { background: linear-gradient(150deg, #dccbff, var(--taken)); box-shadow: 0 calc(var(--bs) * .012) 0 #6c4bb5, 0 0 16px #b28bff88; }
+.ws-board[data-st="taken"] .ws-line polyline { stroke: #6c4bb5; }
+
+/* an opponent just grabbed these tiles */
+.ws-board .wt.snipe { animation: snipe .9s ease-out; }
+@keyframes snipe { 0%, 40% { box-shadow: 0 0 0 3px var(--pc), 0 0 18px var(--pc); transform: scale(1.06); } 100% { box-shadow: 0 calc(var(--bs) * .012) 0 var(--cube-edge), 0 4px 10px #0006; } }
+
+/* not your turn: board stays readable so you can plan ahead */
+.ws-board.waiting { filter: saturate(.55) brightness(.82); cursor: default; transition: filter .3s; }
+.ws-found .head { align-items: center; gap: .5rem; }
+.ws-found .head .pts { margin-left: auto; }
+.ws-found .giveup { padding: .2rem .6rem; font-size: .8rem; }
+
+.pc-head .rs.words::after { content: " words"; }
+.ws-turns .ws-pc { border-left: 4px solid var(--pc, var(--line)); }
