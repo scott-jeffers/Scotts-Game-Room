@@ -24,10 +24,11 @@ const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 
 export const CATS = {
   geo: "Geography", hist: "History", sci: "Science & Nature", art: "Art & Books",
-  film: "Movies & TV", music: "Music", sport: "Sports", food: "Food & Drink",
+  film: "Movies, TV & Games", music: "Music", sport: "Sports", food: "Food & Drink",
 };
-const CAP_PICK = 90;       // max questions kept per template
-const CAP_COMPARE = 120;
+const CAP_PICK = 250;      // max questions kept per template (a maker can set its own cap)
+const CAP_COMPARE = 50;    // "which is bigger/older" pairs: fewer, they get samey
+const CAP_YEAR = 50;
 const ROTATE = 0.1;        // share of each template swapped for fresh questions per run
 const DAILY_AHEAD = 7;     // daily challenges prepared in advance
 const DAILY_SIZE = 10;
@@ -56,10 +57,10 @@ async function http(url, accept = "application/json") {
     try {
       const res = await fetch(url, { headers: { "User-Agent": UA, Accept: accept }, signal: AbortSignal.timeout(90_000) });
       if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${await res.text().then((t) => t.slice(0, 200))}`);
+      if (!res.ok) { const e = new Error(`HTTP ${res.status} ${await res.text().then((t) => t.slice(0, 200))}`); e.final = true; throw e; }
       return await res.json();
     } catch (e) {
-      if (attempt === 3) throw e;
+      if (attempt === 3 || e.final) throw e; // 4xx won't fix itself — don't wait around
       await sleep(4000 * attempt);
     }
   }
@@ -91,83 +92,132 @@ const TEAM = (s) => s.replace(/ (men's )?national (association )?football team$/
 //   compare — two subjects, bigger/earlier num wins  ("Which mountain is taller?")
 const SOURCES = [
   // ----- Geography
+  // Continents run first: they power "same continent" wrong answers for every country question after them.
+  { id: "country-continent", cat: "geo",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P30 ?v. ?v wdt:P31 wd:Q5107. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    makers: [{ id: "geo-continent", kind: "pick", img: "flag", cap: 100, q: [
+      (s) => `Which continent is ${s} in?`,
+      (s) => `${s} (flag pictured) is on which continent?`,
+      (s) => `You're in ${s}. Which continent are you on?`] }] },
   { id: "country-capital", cat: "geo",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?vimg ?sl ?art WHERE { ${COUNTRY} ?s wdt:P36 ?v. OPTIONAL { ?s wdt:P41 ?flag } OPTIONAL { ?v wdt:P18 ?vimg } ${SL} ${ART}`,
     skip: (r) => ["Q801", "Q219060"].includes(qid(r.s)), // Israel / Palestine: capital is disputed
     makers: [
-      { id: "geo-capital", kind: "pick", img: "flag", q: (s) => `What is the capital of ${s}?` },
-      { id: "geo-capital-rev", kind: "reverse", img: "v", q: (v) => `${v} (pictured) is the capital of which country?` },
+      { id: "geo-capital", kind: "pick", img: "flag", q: [
+        (s) => `What is the capital of ${s}?`,
+        (s) => `Name the capital city of ${s}.`,
+        (s) => `${s}'s government sits in which city?`] },
+      { id: "geo-capital-rev", kind: "reverse", img: "v", q: [
+        (v) => `${v} (pictured) is the capital of which country?`,
+        (v) => `Which country has ${v} (pictured) as its capital?`] },
     ] },
   { id: "country-flag", cat: "geo",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${COUNTRY} ?s wdt:P41 ?img. ${SL} ${ART}`,
-    makers: [{ id: "geo-flag", kind: "image", q: () => "Which country's flag is this?" }] },
-  { id: "country-continent", cat: "geo",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P30 ?v. ?v wdt:P31 wd:Q5107. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
-    makers: [{ id: "geo-continent", kind: "pick", img: "flag", q: (s) => `Which continent is ${s} in?` }] },
+    makers: [{ id: "geo-flag", kind: "image", q: ["Which country's flag is this?", "Whose flag is this?", "Name the country that flies this flag."] }] },
   { id: "country-currency", cat: "geo",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P38 ?v. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
-    makers: [{ id: "geo-currency", kind: "pick", img: "flag", q: (s) => `What is the official currency of ${s}?`, dPlus: 1 }] },
+    makers: [{ id: "geo-currency", kind: "pick", img: "flag", dPlus: 1, cap: 120, q: [
+      (s) => `What is the official currency of ${s}?`,
+      (s) => `You're paying for dinner in ${s}. What currency do you use?`] }] },
+  { id: "country-borders", cat: "geo",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P47 ?v. ?v wdt:P31 wd:Q3624078. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    // The Kingdoms of Denmark / the Netherlands include overseas parts (Greenland, Aruba…), so their "neighbours" confuse.
+    skip: (r) => ["Q756617", "Q29999"].includes(qid(r.s)) || ["Q756617", "Q29999"].includes(qid(r.v)),
+    makers: [{ id: "geo-border", kind: "notNeighbor", img: "flag", dPlus: 1, q: [
+      (s) => `Which of these countries does NOT border ${s}?`,
+      (s) => `Three of these share a border with ${s}. Which one doesn't?`] }] },
   { id: "city-country", cat: "geo",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P17 ?v.
       ?v wdt:P31 wd:Q3624078. ${SL} FILTER(?sl >= 60) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => ["Q8646", "Q14773", "Q334"].includes(qid(r.s)),
-    makers: [{ id: "geo-city", kind: "pick", img: "s", q: (s) => `${s} (pictured) is a city in which country?` }] },
+    makers: [{ id: "geo-city", kind: "pick", img: "s", q: [
+      (s) => `${s} (pictured) is a city in which country?`,
+      (s) => `Which country would you fly to for a trip to ${s} (pictured)?`] }] },
+  { id: "airport", cat: "geo",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?code ?sl ?art WHERE { ?s wdt:P31 wd:Q644371; wdt:P238 ?code; wikibase:sitelinks ?sl. FILTER(?sl >= 40) ?s wdt:P931 ?v. ${ART}`,
+    skip: (r) => /municipality|county|prefecture|district|region|province|metropolitan|area|state|island|bodetabek|greater /i.test(r.vLabel || ""),
+    makers: [{ id: "geo-airport", kind: "pick", dPlus: 1, q: [
+      (s, g) => `Your luggage tag says ${g.row.code}. Which city are you flying to?`,
+      (s, g) => `The airport code ${g.row.code} belongs to which city?`] }] },
+  { id: "car-brand", cat: "geo", modernCountry: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P31 wd:Q786820; wikibase:sitelinks ?sl. FILTER(?sl >= 40) ?s wdt:P17 ?v. ${ART}`,
+    makers: [{ id: "geo-car", kind: "pick", single: true, q: [
+      (s) => `Which country does the car maker ${s} come from?`,
+      (s) => `${s} cars were first built in which country?`] }] },
   { id: "country-pop", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P1082 ?num. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
-    makers: [{ id: "geo-pop", kind: "compare", choiceImg: "flag", q: () => "Which country has more people?", ratio: 1.5,
+    makers: [{ id: "geo-pop", kind: "compare", choiceImg: "flag", cap: 70, q: ["Which country has more people?", "Which country has the bigger population?"], ratio: 1.5,
       note: (x) => `${x.label}: about ${fmtPop(x.num)}` }] },
   { id: "mountain-height", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q8502; p:P2044/psn:P2044/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
-    makers: [{ id: "geo-mountain", kind: "compare", choiceImg: "s", q: () => "Which mountain is taller?", ratio: 1.1, cap: 40,
+    makers: [{ id: "geo-mountain", kind: "compare", choiceImg: "s", q: ["Which mountain is taller?", "Which peak rises higher?"], ratio: 1.1, cap: 40,
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "river-length", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q4022; p:P2043/psn:P2043/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
-    makers: [{ id: "geo-river", kind: "compare", choiceImg: "s", q: () => "Which river is longer?", ratio: 1.25,
+    makers: [{ id: "geo-river", kind: "compare", choiceImg: "s", cap: 60, q: ["Which river is longer?", "Which river runs further?"], ratio: 1.25,
       note: (x) => `${x.label}: ${fmtNum(x.num / 1000)} km` }] },
-
+  { id: "skyscraper", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11303; wikibase:sitelinks ?sl. FILTER(?sl >= 30) ?s p:P2048/psn:P2048/wikibase:quantityAmount ?num. ?s wdt:P18 ?img. ${ART}`,
+    makers: [{ id: "geo-skyscraper", kind: "compare", choiceImg: "s", cap: 50, q: ["Which building is taller?", "Which skyscraper reaches higher?"], ratio: 1.08,
+      note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "landmark", cat: "geo", modernCountry: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL}
       VALUES ?k { wd:Q12518 wd:Q16970 wd:Q23413 wd:Q839954 wd:Q4989906 wd:Q2977 wd:Q44539 wd:Q12280 wd:Q16560 wd:Q11303 wd:Q570116
         wd:Q1081138 wd:Q57821 wd:Q32815 wd:Q12570 wd:Q179700 wd:Q483453 wd:Q24398318 wd:Q33506 wd:Q1440300 wd:Q53060 wd:Q15243209 }
       ?s wdt:P31 ?k; wdt:P18 ?img; wdt:P17 ?v. ${SL} ${ART}`,
     makers: [
-      { id: "geo-landmark", kind: "image", q: () => "Which famous place is this?" },
-      { id: "geo-landmark-country", kind: "pick", img: "s", single: true, avoid: ["Q801", "Q219060"], q: (s) => `This is ${s}. Which country is it in?` }, // avoid: disputed sovereignty
+      { id: "geo-landmark", kind: "image", q: ["Which famous place is this?", "Where in the world is this?", "Name this landmark."] },
+      { id: "geo-landmark-country", kind: "pick", img: "s", single: true, avoid: ["Q801", "Q219060"], q: [ // avoid: disputed sovereignty
+        (s) => `This is ${s}. Which country is it in?`,
+        (s) => `To visit ${s} (pictured), which country do you go to?`] },
     ] },
   { id: "country-map", cat: "geo",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${COUNTRY} ?s wdt:P242 ?img. ${SL} ${ART}`,
-    makers: [{ id: "geo-map", kind: "image", dPlus: 1, q: () => "Which country is highlighted on this map?" }] },
+    makers: [{ id: "geo-map", kind: "image", dPlus: 1, q: ["Which country is highlighted on this map?", "Name the highlighted country."] }] },
 
   // ----- History
   { id: "people-born", cat: "hist",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P31 wd:Q5; wdt:P569 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
-    makers: [{ id: "hist-born", kind: "compare", q: () => "Who was born first?", lower: true, minDiff: 8, maxDiff: 90,
+    makers: [{ id: "hist-born", kind: "compare", cap: 45, q: ["Who was born first?", "Who's older?"], lower: true, minDiff: 8, maxDiff: 90,
       note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
-  { id: "war-start", cat: "hist",
+  { id: "war-start", cat: "hist", era: true,
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} VALUES ?w { wd:Q198 wd:Q103495 wd:Q8465 wd:Q10931 } ?s wdt:P31 ?w; wdt:P580 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
     makers: [
-      { id: "hist-war", kind: "year", q: (s) => `In what year did ${/^(World War|Operation)/.test(s) ? "" : "the "}${s} begin?` },
-      { id: "hist-war-first", kind: "compare", q: () => "Which began first?", lower: true, minDiff: 10, maxDiff: 150, cap: 60,
+      { id: "hist-war", kind: "year", cap: 60, q: (s) => `In what year did ${/^(World War|Operation)/.test(s) ? "" : "the "}${s} begin?` },
+      { id: "hist-war-first", kind: "compare", q: ["Which began first?", "Which started earlier?"], lower: true, minDiff: 10, maxDiff: 150, cap: 40,
         note: (x) => `${x.label}: ${x.num}` },
     ] },
   { id: "us-president", cat: "hist",
     query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ?s p:P39 ?st. ?st ps:P39 wd:Q11696; pq:P1545 ?num. ${SL} ${ART}`,
-    makers: [{ id: "hist-president", kind: "numbered", q: (n) => `Who was the ${n} President of the United States?` }] },
+    makers: [{ id: "hist-president", kind: "numbered", q: [(n) => `Who was the ${n} President of the United States?`, (n) => `Which man served as the ${n} U.S. President?`] }] },
+  { id: "nobel", cat: "hist",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P31 wd:Q5; wdt:P166 ?v. ?v wdt:P279 wd:Q7191. ${SL} ${ART}`,
+    value: (r) => ({ "Nobel Peace Prize": "Peace", "Nobel Prize in Physics": "Physics", "Nobel Prize in Chemistry": "Chemistry",
+      "Nobel Prize in Literature": "Literature", "Nobel Prize in Physiology or Medicine": "Medicine",
+      "Nobel Memorial Prize in Economic Sciences": "Economics" }[r.vLabel]),
+    makers: [{ id: "hist-nobel", kind: "pick", choices: 4, q: [
+      (s) => `${s} won a Nobel Prize in which field?`,
+      (s) => `Which Nobel Prize did ${s} receive?`] }] },
 
   // ----- Science & Nature
   { id: "element", cat: "sci",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11344; wdt:P246 ?v; wdt:P1086 ?num. FILTER(?num <= 92) OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
     diff: (r) => (+r.num <= 20 ? 1 : +r.num <= 56 ? 2 : 3),
     makers: [
-      { id: "sci-symbol", kind: "pick", overlapOk: true, img: "s", q: (s) => `What is the chemical symbol for ${s}?` },
-      { id: "sci-symbol-rev", kind: "reverse", overlapOk: true, q: (v) => `Which element has the chemical symbol ${v}?` },
+      // Tempting wrong symbols: ones starting with the element's first letter (Gold → Ga, Gd, Ge…) or the real symbol's.
+      { id: "sci-symbol", kind: "pick", overlapOk: true, img: "s",
+        vnear: (a, c, g) => (c[0] === g.label[0].toUpperCase() ? 3 : 0) + (c[0] === a[0] ? 2 : 0),
+        q: [(s) => `What is the chemical symbol for ${s}?`, (s) => `On the periodic table, ${s.toLowerCase()} is written as…`] },
+      { id: "sci-symbol-rev", kind: "reverse", overlapOk: true,
+        rnear: (v, o) => ([...o.values.values()].some((x) => x.label[0] === v.label[0]) ? 3 : 0) + (o.label[0].toUpperCase() === v.label[0] ? 2 : 0),
+        q: [(v) => `Which element has the chemical symbol ${v}?`, (v) => `${v} on the periodic table stands for…`] },
     ] },
   { id: "moon-planet", cat: "sci",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?v { wd:Q111 wd:Q319 wd:Q193 wd:Q324 wd:Q332 } ?s wdt:P397 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => /^S\/\d|\d{4}/.test(r.sLabel),
-    makers: [{ id: "sci-moon", kind: "pick", img: "s", q: (s) => `${s} is a moon of which planet?`, choices: 4 }] },
+    makers: [{ id: "sci-moon", kind: "pick", img: "s", choices: 4, q: [(s) => `${s} is a moon of which planet?`, (s) => `Which planet does ${s} (pictured) orbit?`] }] },
   { id: "animal", cat: "sci",
     query: `SELECT ?s ?sLabel ?v ?img ?tn ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P105 wd:Q7432; wdt:P225 ?tn; wdt:P171+ ?v.
       VALUES ?v { wd:Q7377 wd:Q5113 wd:Q10811 wd:Q10908 wd:Q1390 wd:Q127282 wd:Q25371 } OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
@@ -176,89 +226,110 @@ const SOURCES = [
     value: (r) => ({ Q7377: "Mammal", Q5113: "Bird", Q10811: "Reptile", Q10908: "Amphibian", Q1390: "Insect", Q127282: "Fish", Q25371: "Fish" }[qid(r.v)]),
     reduce: (vals) => { for (const k of ["insect", "bird", "mammal", "amphibian", "fish", "reptile"]) if (vals.has(k)) return [k]; return [...vals.keys()]; },
     makers: [
-      { id: "sci-animal", kind: "image", q: () => "What animal is this?" },
-      { id: "sci-class", kind: "pick", img: "s", q: (s) => `What kind of animal is the ${s.toLowerCase()}?` },
+      { id: "sci-animal", kind: "image", q: ["What animal is this?", "Name this animal.", "Who's this?"] },
+      { id: "sci-class", kind: "pick", img: "s", q: [(s) => `What kind of animal is the ${s.toLowerCase()}?`, (s) => `Is the ${s.toLowerCase()} (pictured) a mammal, bird, reptile, fish…?`] },
     ] },
+  { id: "dog-breed", cat: "sci",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q39367; wikibase:sitelinks ?sl. FILTER(?sl >= 25) ?s wdt:P18 ?img. OPTIONAL { ?s wdt:P495 ?v } ${ART}`,
+    makers: [
+      { id: "sci-dog", kind: "image", minSl: 40, q: ["Which dog breed is this?", "Name this breed.", "Good dog! But what breed?"] },
+      { id: "sci-dog-origin", kind: "pick", img: "s", dPlus: 1, single: true, q: [
+        (s) => `The ${s} (pictured) was first bred in which country?`,
+        (s) => `Where does the ${s} (pictured) originally come from?`] },
+    ] },
+  { id: "cat-breed", cat: "sci",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q43577; wikibase:sitelinks ?sl. FILTER(?sl >= 20) ?s wdt:P18 ?img. ${ART}`,
+    makers: [{ id: "sci-cat", kind: "image", dPlus: 1, q: ["Which cat breed is this?", "Name this cat breed."] }] },
 
   // ----- Art & Books
-  { id: "book-author", cat: "art",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?w { wd:Q7725634 wd:Q8261 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 45)
-      ?s wdt:P50 ?v. ?v wdt:P31 wd:Q5. ${ART}`,
-    makers: [{ id: "art-author", kind: "pick", q: (s) => `Who wrote “${s}”?` }] },
-  { id: "painting", cat: "art",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?v wdt:P5008 wd:Q6173448; wdt:P106 wd:Q1028181.
-      ?s wdt:P170 ?v; wdt:P31 wd:Q3305213; wdt:P18 ?img. ${SL} FILTER(?sl >= 15)
+  { id: "book-author", cat: "art", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?w { wd:Q7725634 wd:Q8261 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 45)
+      ?s wdt:P50 ?v. ?v wdt:P31 wd:Q5. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "art-author", kind: "pick", q: [(s) => `Who wrote “${s}”?`, (s) => `“${s}” came from whose pen?`, (s) => `Name the author of “${s}”.`] }] },
+  { id: "painting", cat: "art", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ?v wdt:P5008 wd:Q6173448; wdt:P106 wd:Q1028181.
+      ?s wdt:P170 ?v; wdt:P31 wd:Q3305213; wdt:P18 ?img. ${SL} FILTER(?sl >= 15) OPTIONAL { ?s wdt:P571 ?t }
       FILTER NOT EXISTS { VALUES ?nude { wd:Q40446 wd:Q8463 wd:Q1068302 wd:Q11681 } ?s wdt:P180|wdt:P136 ?nude } ${ART}`, // keep it family-friendly
-    makers: [{ id: "art-painting", kind: "pick", withImg: true, q: (s) => `Who painted “${s}”?` }] },
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "art-painting", kind: "pick", withImg: true, q: [(s) => `Who painted “${s}”?`, (s) => `Which artist created “${s}”?`] }] },
   { id: "character-creator", cat: "art",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${VITAL} ?s wdt:P31/wdt:P279* wd:Q95074. { ?s wdt:P170 ?v } UNION { ?s wdt:P50 ?v } ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     makers: [{ id: "art-character", kind: "pick", q: (s) => `Who created the character ${s}?` }] },
 
-  // ----- Movies & TV
-  { id: "film", cat: "film",
+  // ----- Movies, TV & Games
+  { id: "film", cat: "film", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q11424; wikibase:sitelinks ?sl. FILTER(?sl >= 55)
       ?s wdt:P57 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "film-director", kind: "pick", q: (s) => `Who directed “${s}”?` },
-      { id: "film-year", kind: "year", q: (s) => `In what year was “${s}” first released?` },
-      { id: "film-first", kind: "compare", q: () => "Which film came out first?", lower: true, minDiff: 3, maxDiff: 40,
+      { id: "film-director", kind: "pick", q: [(s) => `Who directed “${s}”?`, (s) => `“${s}” was directed by…`, (s) => `Which director was behind the camera for “${s}”?`] },
+      { id: "film-year", kind: "year", cap: 50, q: [(s) => `In what year was “${s}” first released?`, (s) => `“${s}” hit cinemas in which year?`] },
+      { id: "film-first", kind: "compare", cap: 45, q: ["Which film came out first?", "Which movie is older?"], lower: true, minDiff: 3, maxDiff: 40,
         note: (x) => `${x.label}: ${x.num}` },
     ] },
   { id: "best-picture", cat: "film",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q11424; p:P166 ?st. ?st ps:P166 wd:Q102427; pq:P585 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "film-oscar", kind: "numberedYear", q: (y) => `Which film won Best Picture at the ${y} Academy Awards ceremony?` }] },
-  { id: "tv", cat: "film",
+  { id: "tv", cat: "film", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q5398426; wikibase:sitelinks ?sl. FILTER(?sl >= 45)
       ?s wdt:P449 ?v. OPTIONAL { ?s wdt:P580 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "film-tv-network", kind: "pick", q: (s) => `Which network or service first aired “${s}”?`, dPlus: 1 },
-      { id: "film-tv-year", kind: "year", q: (s) => `In what year did “${s}” first air?` },
+      { id: "film-tv-network", kind: "pick", dPlus: 1, single: true, q: [(s) => `Which network or service first aired “${s}”?`, (s) => `Where did “${s}” originally air?`] },
+      { id: "film-tv-year", kind: "year", cap: 50, q: [(s) => `In what year did “${s}” first air?`, (s) => `“${s}” premiered in which year?`] },
+    ] },
+  { id: "video-game", cat: "film", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q7889; wikibase:sitelinks ?sl. FILTER(?sl >= 40)
+      ?s wdt:P123 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [
+      { id: "film-game-publisher", kind: "pick", single: true, q: [(s) => `Which company published the video game “${s}”?`, (s) => `“${s}” is a game from which publisher?`] },
+      { id: "film-game-year", kind: "year", cap: 50, q: [(s) => `In what year did the video game “${s}” come out?`, (s) => `“${s}” was first released in…`] },
     ] },
 
   // ----- Music
-  { id: "band", cat: "music",
+  { id: "band", cat: "music", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q215380; wikibase:sitelinks ?sl. FILTER(?sl >= 55)
       ?s wdt:P495 ?v. OPTIONAL { ?s wdt:P571 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "music-band-country", kind: "pick", q: (s) => `Which country is ${s} from?` },
-      { id: "music-band-first", kind: "compare", q: () => "Which band formed first?", lower: true, minDiff: 4, maxDiff: 40,
+      { id: "music-band-country", kind: "pick", q: [(s) => `Which country is ${s} from?`, (s) => `${s} first formed in which country?`] },
+      { id: "music-band-first", kind: "compare", cap: 45, q: ["Which band formed first?", "Which group got together earlier?"], lower: true, minDiff: 4, maxDiff: 40,
         note: (x) => `${x.label}: formed ${x.num}` },
     ] },
-  { id: "album", cat: "music",
+  { id: "album", cat: "music", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q482994; wikibase:sitelinks ?sl. FILTER(?sl >= 30)
       ?s wdt:P175 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "music-album", kind: "pick", q: (s) => `Who released the album “${s}”?` },
-      { id: "music-album-year", kind: "year", q: (s) => `In what year was the album “${s}” released?`, dPlus: 1 },
+      { id: "music-album", kind: "pick", q: [(s) => `Who released the album “${s}”?`, (s) => `“${s}” is an album by…`, (s) => `Which artist is behind the album “${s}”?`] },
+      { id: "music-album-year", kind: "year", dPlus: 1, cap: 40, q: (s) => `In what year was the album “${s}” released?` },
     ] },
-  { id: "song", cat: "music",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?w { wd:Q7366 wd:Q134556 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 35)
-      ?s wdt:P175 ?v. ${ART}`,
-    makers: [{ id: "music-song", kind: "pick", q: (s) => `Who performed the song “${s}”?` }] },
+  { id: "song", cat: "music", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?w { wd:Q7366 wd:Q134556 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 35)
+      ?s wdt:P175 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "music-song", kind: "pick", q: [(s) => `Who performed the song “${s}”?`, (s) => `“${s}” is a hit by…`] }] },
   { id: "composer-born", cat: "music",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q5; wdt:P106 wd:Q36834; wdt:P569 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
-    makers: [{ id: "music-composer-born", kind: "compare", q: () => "Which composer was born first?", lower: true, minDiff: 8, maxDiff: 120,
+    makers: [{ id: "music-composer-born", kind: "compare", cap: 40, q: ["Which composer was born first?", "Which composer came first?"], lower: true, minDiff: 8, maxDiff: 120,
       note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
-
   { id: "instrument", cat: "music",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P279+ wd:Q34379; wdt:P18 ?img. ${SL} ${ART}`,
     skip: (r) => /speaker|instrument|electronic|amplifier/i.test(r.sLabel),
-    makers: [{ id: "music-instrument", kind: "image", q: () => "What musical instrument is this?" }] },
+    makers: [{ id: "music-instrument", kind: "image", q: ["What musical instrument is this?", "Name this instrument."] }] },
 
   // ----- Sports
   { id: "athlete-sport", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q5; wdt:P641 ?v. FILTER EXISTS { ?s wdt:P54|wdt:P1344|wdt:P1532|wdt:P2416 [] } ${SL} ${ART}`,
-    makers: [{ id: "sport-athlete", kind: "pick", q: (s) => `Which sport is ${s} famous for?` }] },
-  { id: "olympics-host", cat: "sport",
+    makers: [{ id: "sport-athlete", kind: "pick", single: true, q: [(s) => `Which sport is ${s} famous for?`, (s) => `${s} made their name in which sport?`] }] },
+  { id: "olympics-host", cat: "sport", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?g { wd:Q159821 wd:Q82414 wd:Q135976384 wd:Q137592217 } ?s wdt:P31 ?g; wdt:P276 ?v. ?v wdt:P31/wdt:P279* wd:Q486972. OPTIONAL { ?s wdt:P580 ?t } ${SL} ${ART}`,
-    skip: (r) => yearOf(r.t) > new Date().getUTCFullYear(),
-    makers: [{ id: "sport-olympics", kind: "pick", q: (s) => `Which city hosted the ${s}?` }] },
+    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) > new Date().getUTCFullYear(),
+    makers: [{ id: "sport-olympics", kind: "pick", q: [(s) => `Which city hosted the ${s}?`, (s) => `Where were the ${s} held?`] }] },
   { id: "world-cup", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q19317; wdt:P1346 ?v. ${SL} ${ART}`,
     value: (r) => TEAM(r.vLabel),
@@ -266,36 +337,38 @@ const SOURCES = [
   { id: "club-stadium", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?vimg ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P115 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?v wdt:P18 ?vimg } ${ART}`,
     makers: [
-      { id: "sport-stadium", kind: "pick", q: (s) => `What is the home ground of ${s}?`, dPlus: 1 },
+      { id: "sport-stadium", kind: "pick", dPlus: 1, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
       { id: "sport-stadium-rev", kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
     ] },
   { id: "us-league", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?v.
       FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
     value: (r) => ({ Q155223: "NBA (basketball)", Q1215884: "NFL (football)", Q1163715: "MLB (baseball)", Q1215892: "NHL (hockey)" }[qid(r.v)]),
-    makers: [{ id: "sport-league", kind: "pick", q: (s) => `Which league do the ${s} play in?`, choices: 4 }] },
-  { id: "f1-champion", cat: "sport",
+    makers: [{ id: "sport-league", kind: "pick", choices: 4, q: [(s) => `Which league do the ${s} play in?`, (s) => `You've got tickets to see the ${s}. Which league is it?`] }] },
+  { id: "f1-champion", cat: "sport", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q1968; wdt:P1346 ?v. ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
-    makers: [{ id: "sport-f1", kind: "pick", q: (s) => `Who won the ${s}?`, dPlus: 1 }] },
+    num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
+    makers: [{ id: "sport-f1", kind: "pick", dPlus: 1, q: (s) => `Who won the ${s}?` }] },
 
   // ----- Food & Drink
   { id: "dish-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q746549; wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 25) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     makers: [
-      { id: "food-dish", kind: "pick", withImg: true, q: (s) => `Where does ${s} come from?` },
-      { id: "food-photo", kind: "image", minSl: 35, q: () => "What dish is this?" },
+      { id: "food-dish", kind: "pick", withImg: true, cap: 120, q: [(s) => `Where does ${s} come from?`, (s) => `${s} (pictured) is a classic dish from…`, (s) => `To try ${s} where it was born, where would you go?`] },
+      { id: "food-photo", kind: "image", minSl: 35, cap: 120, q: ["What dish is this?", "Name this dish.", "What's on the plate?"] },
     ] },
   { id: "cheese-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q10943 } UNION { ?s wdt:P279 wd:Q10943 } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
-    makers: [{ id: "food-cheese", kind: "pick", withImg: true, q: (s) => `Where does ${s} cheese come from?` }] },
+    makers: [{ id: "food-cheese", kind: "pick", withImg: true, q: [(s) => `Where does ${s} cheese come from?`, (s) => `${s} (pictured) is a cheese from…`] }] },
   { id: "produce", cat: "food",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} { ?s wdt:P279+ wd:Q1364 } UNION { ?s wdt:P279+ wd:Q11004 } ?s wdt:P18 ?img. ${SL} ${ART}`,
     skip: (r) => /\(|berry$|^fruit|vegetable|^nut$/i.test(r.sLabel),
-    makers: [{ id: "food-produce", kind: "image", q: () => "What is this?" }] },
+    makers: [{ id: "food-produce", kind: "image", q: ["What is this?", "Name this fruit or vegetable."] }] },
 ];
 
 // ---------------------------------------------------------------- building questions
-const COUNTRIES = new Set(); // modern sovereign states, filled by the first (capital) query
+const COUNTRIES = new Set();  // modern sovereign states (normalized labels), filled by the first (capital) query
+const CONTINENT = new Map();  // normalized country label → continent, filled by the continent query
 function groupRows(src, rows) {
   const by = new Map();
   for (const r of rows) {
@@ -316,6 +389,10 @@ function groupRows(src, rows) {
     if (n != null && !Number.isNaN(n)) g.nums.push(n);
   }
   if (src.id === "country-capital") for (const g of by.values()) COUNTRIES.add(norm(g.label));
+  if (src.id === "country-continent") for (const g of by.values()) {
+    const first = [...g.values.values()][0];
+    if (first) CONTINENT.set(norm(g.label), first.label);
+  }
   if (src.reduce) for (const g of by.values()) {
     const keep = new Set(src.reduce(g.values));
     for (const k of [...g.values.keys()]) if (!keep.has(k)) g.values.delete(k);
@@ -324,6 +401,7 @@ function groupRows(src, rows) {
 }
 
 // Popularity → difficulty 1 (easy) .. 3 (hard), by rank within the template.
+// (Player results override this once enough people have answered — see applyStats.)
 function rankDifficulty(groups, src, maker) {
   const sorted = [...groups].sort((a, b) => b.sl - a.sl);
   const d = new Map();
@@ -335,10 +413,11 @@ function rankDifficulty(groups, src, maker) {
   return d;
 }
 
+// Wrong years sit close to the real one, so you have to actually know it.
 function yearChoices(y) {
-  const span = y < 1800 ? 40 : y < 1950 ? 12 : 6;
+  const span = y < 1800 ? 25 : y < 1900 ? 10 : y < 1960 ? 6 : 4;
   const set = new Set();
-  while (set.size < 6) {
+  for (let tries = 0; set.size < 6 && tries < 200; tries++) {
     const off = (rand(span) + 1) * (Math.random() < 0.5 ? -1 : 1);
     const c = y + off;
     if (c !== y && c > 0 && c <= new Date().getUTCFullYear()) set.add(String(c));
@@ -355,65 +434,127 @@ function pic(maker, g, v) {
 }
 const withPic = (url) => (url ? { img: url } : {});
 
+// A maker's question text can be one phrasing or a list of them; each question keeps the same one (picked by id).
+function phrase(maker, key, ...args) {
+  const list = Array.isArray(maker.q) ? maker.q : [maker.q];
+  const f = list[hashStr(key) % list.length];
+  return typeof f === "function" ? f(...args) : f;
+}
+function hashStr(s) { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+
+// ---- how alike two things are, so wrong answers are tempting rather than obviously wrong
+const minNum = (g) => (g.nums.length ? Math.min(...g.nums) : null);
+function nearSubjects(src, g, o) {
+  let score = 0;
+  const cg = CONTINENT.get(norm(g.label)), co = CONTINENT.get(norm(o.label));
+  if (cg && co && cg === co) score += 3;                    // countries on the same continent
+  if (src.era) {
+    const a = minNum(g), b = minNum(o);
+    if (a != null && b != null) { const d = Math.abs(a - b); score += d <= 8 ? 3 : d <= 20 ? 2 : d <= 40 ? 1 : 0; } // same era
+  }
+  return score;
+}
+function nearValues(a, b) {
+  const ca = CONTINENT.get(norm(a)), cb = CONTINENT.get(norm(b));
+  return ca && cb && ca === cb ? 3 : 0;                    // answer countries on the same continent
+}
+/** Pick up to n wrong answers, best-matching first (shuffled within each tier), never duplicating. */
+function chooseWrong(cands, n = 6) {
+  const seen = new Set();
+  const uniq = [];
+  for (const c of shuffle(cands)) { const k = norm(c.label); if (!seen.has(k)) { seen.add(k); uniq.push(c); } }
+  uniq.sort((x, y) => y.score - x.score);
+  // Mostly near-misses, with one or two random ones so it isn't always the same trio.
+  const near = uniq.slice(0, Math.max(n, 10));
+  const pickNear = shuffle(near.filter((c) => c.score > 0)).slice(0, n - 1);
+  const rest = shuffle(uniq.filter((c) => !pickNear.includes(c))).slice(0, n - pickNear.length);
+  return [...pickNear, ...rest].map((c) => c.label);
+}
+
 function makeQuestions(src, maker, groups) {
   const out = [];
   const diff = rankDifficulty(groups, src, maker);
   const base = (g, extra) => ({ id: `${maker.id}:${g.id}`, c: src.cat, t: maker.id, d: diff.get(g.id), src: g.art, ...extra });
   const nChoices = (maker.choices || 4) - 1;
+  const ask = (g, ...args) => phrase(maker, `${maker.id}:${g.id}`, ...args);
 
   if (maker.kind === "pick") {
-    const pool = new Map();
-    groups.forEach((g) => g.values.forEach((v, k) => pool.set(k, v.label)));
+    const pool = new Map(); // normalized value → { label, from: [groups that have it] }
+    groups.forEach((g) => g.values.forEach((v, k) => {
+      if (!pool.has(k)) pool.set(k, { label: v.label, from: [] });
+      pool.get(k).from.push(g);
+    }));
     for (const g of groups) {
       if (!g.values.size || (maker.single && g.values.size > 1)) continue;
-      if (maker.avoid && [...g.values.values()].some((v) => maker.avoid.includes(v.id))) continue; // single: skip disputed / shared answers
+      if (maker.avoid && [...g.values.values()].some((v) => maker.avoid.includes(v.id))) continue; // skip disputed answers
       const vals = [...g.values.keys()];
       if (!maker.overlapOk && vals.some((k) => norm(g.label).includes(k) || k.includes(norm(g.label)))) continue; // answer given away
-      const others = [...pool.entries()].filter(([k]) => !g.values.has(k)).map(([, l]) => l);
-      if (others.length < nChoices) continue;
-      const a = g.values.get(vals[0]).label;
-      out.push(base(g, { q: maker.q(g.label), a, w: pickN(others, Math.max(nChoices, 6)), ...withPic(pic(maker, g, g.values.get(vals[0]))), n: nChoices + 1 }));
+      const a = g.values.get(vals[0]);
+      const cands = [...pool.entries()].filter(([k]) => !g.values.has(k)).map(([, c]) => ({
+        label: c.label,
+        score: Math.max(...c.from.map((o) => nearSubjects(src, g, o))) + nearValues(a.label, c.label) + (maker.vnear ? maker.vnear(a.label, c.label, g) : 0),
+      }));
+      if (cands.length < nChoices) continue;
+      out.push(base(g, { q: ask(g, g.label, g), a: a.label, w: chooseWrong(cands, Math.max(nChoices, 6)), ...withPic(pic(maker, g, a)), n: nChoices + 1 }));
     }
   } else if (maker.kind === "reverse") {
     for (const g of groups) {
       for (const [k, v] of g.values) {
-        // Skip values shared by several subjects (ambiguous).
-        if (groups.filter((o) => o.values.has(k)).length > 1) continue;
+        if (groups.filter((o) => o.values.has(k)).length > 1) continue; // value shared by several subjects: ambiguous
         if (!maker.overlapOk && (norm(g.label).includes(k) || k.includes(norm(g.label)))) continue;
-        const others = groups.filter((o) => o !== g).map((o) => o.label);
-        out.push(base(g, { id: `${maker.id}:${g.id}`, q: maker.q(v.label), a: g.label, w: pickN(others, 6), n: 4, ...withPic(pic(maker, g, v)) }));
+        const cands = groups.filter((o) => o !== g).map((o) => ({
+          label: o.label, score: nearSubjects(src, g, o) + (maker.rnear ? maker.rnear(v, o) : 0),
+        }));
+        out.push(base(g, { q: ask(g, v.label, g), a: g.label, w: chooseWrong(cands), n: 4, ...withPic(pic(maker, g, v)) }));
         break;
       }
     }
   } else if (maker.kind === "image") {
     const withImg = groups.filter((g) => g.img && (!maker.minSl || g.sl >= maker.minSl));
     for (const g of withImg) {
-      const others = withImg.filter((o) => o !== g && norm(o.label) !== norm(g.label)).map((o) => o.label);
-      out.push(base(g, { q: maker.q(g.label), a: capFirst(g.label), w: pickN(others, 6).map(capFirst), img: g.img, n: 4 }));
+      const cands = withImg.filter((o) => o !== g && norm(o.label) !== norm(g.label))
+        .map((o) => ({ label: capFirst(o.label), score: nearSubjects(src, g, o) }));
+      out.push(base(g, { q: ask(g, g.label, g), a: capFirst(g.label), w: chooseWrong(cands), img: g.img, n: 4 }));
     }
   } else if (maker.kind === "year") {
     for (const g of groups) {
       if (!g.nums.length) continue;
       const y = Math.min(...g.nums);
-      if (y < 1000) continue;
-      out.push(base(g, { q: maker.q(g.label), a: String(y), w: yearChoices(y), sort: 1, n: 4, ...withPic(pic(maker, g)) }));
+      if (y < 1000 || y >= new Date().getUTCFullYear()) continue; // future dates are often just plans
+      out.push(base(g, { q: ask(g, g.label, g), a: String(y), w: yearChoices(y), sort: 1, n: 4, ...withPic(pic(maker, g)) }));
     }
   } else if (maker.kind === "numbered") {
     // e.g. US presidents by ordinal; one person can hold several numbers (Cleveland) — skip those.
-    const byNum = new Map();
-    for (const g of groups) for (const n of new Set(g.nums)) byNum.set(n, g);
     for (const g of groups) {
       const nums = [...new Set(g.nums)];
       if (nums.length !== 1) continue;
-      const others = groups.filter((o) => o !== g).map((o) => o.label);
-      out.push(base(g, { q: maker.q(ordinal(nums[0])), a: g.label, w: pickN(others, 6), n: 4 }));
+      const cands = groups.filter((o) => o !== g).map((o) => ({ label: o.label, score: Math.max(0, 6 - Math.abs(minNum(o) - nums[0])) }));
+      out.push(base(g, { q: ask(g, ordinal(nums[0]), g), a: g.label, w: chooseWrong(cands), n: 4 }));
     }
   } else if (maker.kind === "numberedYear") {
     for (const g of groups) {
       if (g.nums.length !== 1) continue;
       const y = g.nums[0];
-      const others = groups.filter((o) => o !== g).map((o) => o.label);
-      out.push(base(g, { q: maker.q(y), a: g.label, w: pickN(others, 6), n: 4, d: y >= 1990 ? 2 : 3 }));
+      const cands = groups.filter((o) => o !== g).map((o) => ({ label: o.label, score: Math.max(0, 6 - Math.abs(minNum(o) - y) / 3) }));
+      out.push(base(g, { q: ask(g, y, g), a: g.label, w: chooseWrong(cands), n: 4, d: y >= 1990 ? 2 : 3 }));
+    }
+  } else if (maker.kind === "notNeighbor") {
+    // "Which of these does NOT border France?" — three real neighbours + one nearby country that isn't.
+    const nb = new Map(groups.map((g) => [norm(g.label), new Set(g.values.keys())]));
+    const touches = (a, b) => (nb.get(a) && nb.get(a).has(b)) || (nb.get(b) && nb.get(b).has(a));
+    for (const g of groups) {
+      const me = norm(g.label);
+      const neighbours = [...g.values.values()].map((v) => v.label);
+      if (neighbours.length < 3 || !CONTINENT.get(me)) continue;
+      // Near-but-not-touching: same continent, and a neighbour of one of my neighbours if possible.
+      const sameCont = [...COUNTRIES].filter((c) => c !== me && !touches(me, c) && CONTINENT.get(c) === CONTINENT.get(me));
+      const twoHops = sameCont.filter((c) => [...g.values.keys()].some((n) => touches(n, c)));
+      const pickFrom = twoHops.length ? twoHops : sameCont;
+      if (!pickFrom.length) continue;
+      const ans = pickFrom[hashStr(g.id) % pickFrom.length];
+      const label = groups.find((o) => norm(o.label) === ans)?.label;
+      if (!label) continue;
+      out.push(base(g, { q: ask(g, g.label, g), a: label, w: pickN(neighbours, 6), n: 4, ...withPic(pic(maker, g)) }));
     }
   } else if (maker.kind === "compare") {
     const items = groups.filter((g) => g.nums.length).map((g) => ({
@@ -442,7 +583,7 @@ function makeQuestions(src, maker, groups) {
       const close = maker.ratio ? Math.max(x.num, y.num) / Math.min(x.num, y.num) < maker.ratio * 1.6
         : Math.abs(x.num - y.num) < (maker.minDiff || 1) * 2.5;
       const d = Math.min(3, 1 + (fame > 0.4 ? 1 : 0) + (close ? 1 : 0));
-      out.push({ id: `${maker.id}:${key}`, c: src.cat, t: maker.id, d, q: maker.q(), a: win.label, w: [lose.label], n: 2,
+      out.push({ id: `${maker.id}:${key}`, c: src.cat, t: maker.id, d, q: phrase(maker, key), a: win.label, w: [lose.label], n: 2,
         note: `${maker.note(win)} · ${maker.note(lose)}`, src: win.art,
         ...(maker.choiceImg ? { ai: win.pic, wi: [lose.pic] } : {}) });
     }
@@ -477,6 +618,124 @@ async function onThisDay(dateStr) {
   });
 }
 
+// ---------------------------------------------------------------- "Did you know?" facts
+// One or two sentences from the start of each question's Wikipedia article, shown after you answer.
+// Cached in tools/facts-cache.json so each night only fetches articles it hasn't seen.
+const FACTS_FILE = join(HERE, "facts-cache.json");
+const ABBR = /\b(?:Co|Ltd|Inc|Corp|St|Mt|Mr|Mrs|Ms|Dr|Jr|Sr|Bros|vs|No|approx|ca|c|U\.S|U\.K|D\.C|[A-Z])\.$/;
+function cleanFact(text) {
+  let t = String(text || "").replace(/\s+/g, " ");
+  for (let i = 0; i < 3; i++) t = t.replace(/\s*\([^()]*\)/g, ""); // drop pronunciations, dates in brackets, etc.
+  t = t.replace(/\s+([,.;])/g, "$1").trim();
+  // Split into sentences, but not after abbreviations like "Co." or "U.S.".
+  const sentences = [];
+  let cur = "";
+  for (const part of t.split(/(?<=[.!?])\s+(?=[A-Z“"])/)) {
+    cur = cur ? `${cur} ${part}` : part;
+    if (!ABBR.test(cur)) { sentences.push(cur); cur = ""; }
+  }
+  if (cur) sentences.push(cur);
+  let out = "";
+  for (const s of sentences) {
+    if ((out + " " + s).length > 260) break;
+    out = out ? `${out} ${s}` : s;
+    if (out.length > 120) break;
+  }
+  out = out.trim();
+  if (!/^[A-Z0-9“"‘']/.test(out) || !/[.!?]$/.test(out)) return ""; // starts or ends mid-sentence: skip it
+  return out.length >= 40 && out.length <= 300 ? out : "";
+}
+async function addFacts(questions) {
+  let cache = {};
+  try { cache = JSON.parse(await readFile(FACTS_FILE, "utf8")); } catch {}
+  const title = (url) => decodeURIComponent(String(url).split("/wiki/")[1] || "").replace(/_/g, " ");
+  const wanted = [...new Set(questions.filter((q) => q.src && q.n !== 2).map((q) => title(q.src)))];
+  const missing = wanted.filter((t) => !(t in cache));
+  let fetched = 0;
+  for (let i = 0; i < missing.length; i += 20) {
+    const batch = missing.slice(i, i + 20);
+    const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&exsentences=3&redirects=1&titles="
+      + encodeURIComponent(batch.join("|"));
+    try {
+      const j = await http(url);
+      const back = new Map(); // final title → requested title
+      for (const t of batch) back.set(t, t);
+      for (const n of j.query?.normalized || []) back.set(n.to, back.get(n.from) || n.from);
+      for (const r of j.query?.redirects || []) back.set(r.to, back.get(r.from) || r.from);
+      for (const p of Object.values(j.query?.pages || {})) {
+        const asked = back.get(p.title) || p.title;
+        cache[asked] = String(p.extract || "").slice(0, 1200);
+        fetched++;
+      }
+      for (const t of batch) if (!(t in cache)) cache[t] = "";
+    } catch (e) { console.error(`✗ facts batch: ${e.message}`); }
+    await sleep(700);
+  }
+  const keep = Object.fromEntries(wanted.filter((t) => t in cache).map((t) => [t, cache[t]]));
+  await writeFile(FACTS_FILE, JSON.stringify(keep, null, 0) + "\n");
+  const dropped = new Set();
+  for (const q of questions) {
+    const raw = q.src ? String(cache[title(q.src)] || "") : "";
+    const f = q.n !== 2 ? cleanFact(raw) : "";
+    if (f) q.f = f; else delete q.f;
+    // Cross-check "who made it" answers against Wikipedia: if the article intro names one of the
+    // wrong options and never the "right" one, Wikidata and Wikipedia disagree — don't ask it.
+    if (VERIFY.has(q.t) && raw) {
+      const intro = norm(raw);
+      const has = (x) => norm(x).length > 2 && intro.includes(norm(x));
+      if (!has(q.a) && (MUST_MENTION.has(q.t) || q.w.some(has))) dropped.add(q.id);
+    }
+  }
+  return { fetched, dropped };
+}
+// For these, a good Wikipedia intro always names the answer ("…directed by Steven Spielberg").
+const MUST_MENTION = new Set(["film-game-publisher", "film-director", "art-author", "art-painting", "music-album", "music-song", "art-character"]);
+const VERIFY = new Set(["film-game-publisher", "film-director", "art-author", "art-painting", "music-album", "music-song",
+  "film-tv-network", "music-band-country", "sport-athlete", "art-character", "geo-car", "sci-dog-origin", "hist-nobel"]);
+
+// ---------------------------------------------------------------- player feedback
+// Players' answers and 👍/👎/🚩 taps land in Firebase at trivia-feedback/d-YYYY-MM-DD (public read, append-only).
+const DB = "https://scotts-game-room-default-rtdb.firebaseio.com";
+const RETIRED_FILE = join(HERE, "retired.json");
+async function loadStats(days = 45) {
+  const stats = new Map();
+  for (let i = 1; i <= days; i++) {
+    const day = today(-i);
+    let j = null;
+    try { j = await http(`${DB}/trivia-feedback/d-${day}.json`); } catch { continue; }
+    for (const ev of Object.values(j || {})) {
+      if (!ev || typeof ev.q !== "string") continue;
+      const s = stats.get(ev.q) || { n: 0, ok: 0, up: 0, down: 0, flag: 0 };
+      if (ev.k === "a") { s.n++; if (ev.ok) s.ok++; }
+      else if (ev.k === "up") s.up++;
+      else if (ev.k === "down") s.down++;
+      else if (ev.k === "flag") s.flag++;
+      stats.set(ev.q, s);
+    }
+  }
+  return stats;
+}
+/** Retire questions players flagged as wrong or clearly disliked; set difficulty from real answers. */
+function applyStats(banks, stats, retired) {
+  let retiredNow = 0, retuned = 0;
+  for (const [id, s] of stats) {
+    if (!retired.has(id) && (s.flag >= 2 || (s.down >= 3 && s.down - s.up >= 3))) { retired.add(id); retiredNow++; }
+  }
+  for (const c of Object.keys(banks)) {
+    banks[c] = banks[c].filter((q) => !retired.has(q.id));
+    for (const q of banks[c]) {
+      const s = stats.get(q.id);
+      if (s && s.n >= 8) {
+        const rate = s.ok / s.n;
+        const d = rate >= 0.75 ? 1 : rate >= 0.45 ? 2 : 3;
+        if (d !== q.d) { q.d = d; retuned++; }
+      }
+      if (s && s.up - s.down >= 2) q.liked = 1; else delete q.liked;
+    }
+  }
+  return { retiredNow, retuned };
+}
+
 // ---------------------------------------------------------------- bank update
 async function loadJson(file, fallback) {
   try { return JSON.parse(await readFile(join(DATA, file), "utf8")); } catch { return fallback; }
@@ -486,16 +745,19 @@ function strip(q) { // drop nulls so the files stay small
   return Object.fromEntries(Object.entries(q).filter(([, v]) => v != null));
 }
 
-function mergeTemplate(oldQs, fresh, cap, stamp) {
+function mergeTemplate(oldQs, fresh, cap, stamp, retired) {
+  fresh = fresh.filter((q) => !retired.has(q.id));
   const freshById = new Map(fresh.map((q) => [q.id, q]));
   // Keep old questions that still check out against today's Wikidata (refreshed text + distractors).
-  let kept = oldQs.filter((q) => freshById.has(q.id)).map((q) => ({ ...freshById.get(q.id), added: q.added }));
+  let kept = oldQs.filter((q) => freshById.has(q.id)).map((q) => ({ ...freshById.get(q.id), added: q.added, ...(q.liked ? { liked: 1 } : {}) }));
   const unseen = shuffle(fresh.filter((q) => !oldQs.some((o) => o.id === q.id)));
-  // Rotate: retire the oldest few so there is room for new ones.
+  // Rotate: retire the oldest few so there is room for new ones (players' favourites stay).
   if (kept.length >= cap && unseen.length) {
-    const drop = Math.min(unseen.length, Math.max(2, Math.round(cap * ROTATE)));
-    kept = kept.sort((a, b) => (a.added < b.added ? -1 : 1)).slice(drop);
+    const drop = Math.min(unseen.length, Math.max(2, Math.round(cap * ROTATE)), kept.length - cap + Math.max(2, Math.round(cap * ROTATE)));
+    const order = kept.sort((a, b) => (a.liked || 0) - (b.liked || 0) || (a.added < b.added ? -1 : 1));
+    kept = order.slice(drop);
   }
+  if (kept.length > cap) kept = kept.sort((a, b) => (b.liked || 0) - (a.liked || 0) || (a.added < b.added ? 1 : -1)).slice(0, cap);
   // Fill up, balancing difficulty.
   const byD = [1, 2, 3].map((d) => unseen.filter((q) => q.d === d));
   while (kept.length < cap && byD.some((l) => l.length)) {
@@ -516,8 +778,10 @@ function buildDaily(bankAll, daily, stamp) {
     const used = { cat: {}, t: {} };
     const plan = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
     for (const d of plan) {
-      const cands = shuffle(pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]));
-      const q = cands[0] || shuffle(pool.filter((x) => !pick.includes(x)))[0];
+      // Prefer questions players liked, then ones with a picture.
+      const cands = shuffle(pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]))
+        .sort((a, b) => (b.liked || 0) - (a.liked || 0) || (b.img || b.ai ? 1 : 0) - (a.img || a.ai ? 1 : 0));
+      const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))]) || shuffle(pool.filter((x) => !pick.includes(x)))[0];
       if (!q) break;
       pick.push(q); used.cat[q.c] = (used.cat[q.c] || 0) + 1; used.t[q.t] = 1;
     }
@@ -535,6 +799,15 @@ async function main() {
   const banks = {};
   for (const c of Object.keys(CATS)) banks[c] = (await loadJson(`${c}.json`, { questions: [] })).questions;
   const report = [];
+  const retired = new Set(JSON.parse(await readFile(RETIRED_FILE, "utf8").catch(() => "[]")));
+
+  // Countries + continents feed the "similar wrong answers" logic, so always load them first.
+  const CONTEXT = ["country-continent", "country-capital"];
+  for (const id of CONTEXT) {
+    const src = SOURCES.find((s) => s.id === id);
+    if (!ONLY || src.makers.some((m) => ONLY.has(m.id)) || ONLY.has(src.id)) continue; // the main loop will run it
+    try { groupRows(src, await sparql(src.query)); } catch (e) { console.error(`✗ context ${id}: ${e.message}`); }
+  }
 
   for (const src of SOURCES) {
     const makers = src.makers.filter((m) => !ONLY || ONLY.has(m.id) || ONLY.has(src.id));
@@ -552,9 +825,9 @@ async function main() {
         for (const q of pickN(qs, 4)) console.log(`  [d${q.d}] ${q.q}${q.img ? " 🖼" : ""}\n        ✓ ${q.a}   ✗ ${q.w.slice(0, q.n - 1).join(" | ")}${q.note ? `\n        (${q.note})` : ""}`);
         continue;
       }
-      const cap = m.cap || (m.kind === "compare" ? CAP_COMPARE : CAP_PICK);
+      const cap = m.cap || (m.kind === "compare" ? CAP_COMPARE : m.kind === "year" ? CAP_YEAR : CAP_PICK);
       const old = banks[src.cat].filter((q) => q.t === m.id);
-      const merged = qs.length ? mergeTemplate(old, qs, cap, stamp) : old;
+      const merged = qs.length ? mergeTemplate(old, qs, cap, stamp, retired) : old;
       banks[src.cat] = banks[src.cat].filter((q) => q.t !== m.id).concat(merged);
       report.push(`✓ ${m.id}: ${merged.length} (${qs.length} possible)`);
     }
@@ -565,6 +838,7 @@ async function main() {
   const otd = [];
   for (let i = 0; i <= DAILY_AHEAD; i++) {
     try { otd.push(...(await onThisDay(today(i)))); } catch (e) { report.push(`✗ on-this-day ${today(i)}: ${e.message}`); }
+    await sleep(1000);
   }
   if (SAMPLE) {
     console.log(`\n=== hist-otd (${otd.length})`);
@@ -578,6 +852,22 @@ async function main() {
   const otdAll = banks.hist.filter((q) => q.t === "hist-otd").sort((a, b) => (a.added < b.added ? 1 : -1));
   const otdKeep = new Set(otdAll.slice(0, 120).map((q) => q.id));
   banks.hist = banks.hist.filter((q) => q.t !== "hist-otd" || otdKeep.has(q.id));
+
+  // What players told us.
+  const stats = await loadStats();
+  const { retiredNow, retuned } = applyStats(banks, stats, retired);
+  report.push(`· feedback: ${stats.size} questions with player data, ${retiredNow} retired, ${retuned} difficulty changes`);
+  await writeFile(RETIRED_FILE, JSON.stringify([...retired].sort(), null, 0) + "\n");
+
+  // Did-you-know facts.
+  const all0 = Object.values(banks).flat();
+  const { fetched, dropped } = await addFacts(all0);
+  for (const c of Object.keys(banks)) banks[c] = banks[c].filter((q) => !dropped.has(q.id));
+  report.push(`· facts: ${all0.filter((q) => q.f).length} questions have one (${fetched} articles fetched); ${dropped.size} dropped where Wikipedia disagrees`);
+
+  // Mark questions that can't be asked without their picture ("Which dog breed is this?").
+  const IMAGE_ONLY = new Set(SOURCES.flatMap((src) => src.makers.filter((m) => m.kind === "image").map((m) => m.id)));
+  for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t)) q.ni = 1; else delete q.ni; }
 
   await mkdir(DATA, { recursive: true });
   const counts = {};
