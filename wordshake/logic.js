@@ -11,7 +11,8 @@ export const DICE5 = ["AAAFRS", "AAEEEE", "AAFIRS", "ADENNN", "AEEEEM", "AEEGMU"
 export const COUNTDOWN = 3600; // ms of "shaking" before the clock starts
 export const GRACE = 1500;     // late submissions accepted (network lag)
 
-export const minLen = (size) => (size === 5 ? 4 : 3);
+// Big board always needs 4+. The "no 3-letter words" option raises the 4×4 board to 4+ as well.
+export const minLen = (size, no3 = false) => (size === 5 || no3 ? 4 : 3);
 export const letters = (w) => w.length; // "qu" is stored as two letters, so length is already right
 export function pointsFor(word) {
   const n = word.length;
@@ -76,8 +77,8 @@ export function findPath(board, size, word) {
 }
 
 /** Every dictionary word on the board. dict = { has(w), hasPrefix(p) } */
-export function solve(board, size, dict) {
-  const found = new Set(), used = new Array(board.length).fill(false), min = minLen(size);
+export function solve(board, size, dict, min = minLen(size)) {
+  const found = new Set(), used = new Array(board.length).fill(false);
   const go = (i, sofar) => {
     const w = sofar + board[i];
     if (!dict.hasPrefix(w)) return;
@@ -108,6 +109,7 @@ export function newState(players, options = {}, now = Date.now(), board = null) 
     speed: !!options.speed,
     duration: options.speed ? 90 : 180,
     keepShared: !!options.keepShared,
+    no3: !!options.no3,
     order: players.map((p) => p.uid),
     names: Object.fromEntries(players.map((p) => [p.uid, p.name])),
     bots: Object.fromEntries(players.filter((p) => p.bot).map((p) => [p.uid, p.level || "medium"])),
@@ -157,7 +159,7 @@ export function submit(s, uid, word, now) {
   normalize(s);
   if (s.mode === "turns" || s.phase !== "play" || !s.order.includes(uid)) return undefined;
   if (now < s.startAt - 500 || now > s.endAt + GRACE) return undefined;
-  if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size) || s.found[uid][word]) return undefined;
+  if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size, s.no3) || s.found[uid][word]) return undefined;
   if (s.mode === "royale" && s.claims[word]) return undefined; // somebody beat you to it
   if (!findPath(s.board, s.size, word)) return undefined;
   s.found[uid][word] = Math.max(0, Math.round((now - s.startAt) / 100)); // tenths of a second into the round
@@ -190,7 +192,7 @@ export function play(s, uid, word, now) {
   normalize(s);
   if (s.mode !== "turns" || s.phase !== "play" || s.turn !== uid) return undefined;
   if (now < s.turnStart - 500 || now > s.turnEnd + GRACE) return undefined;
-  if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size) || s.claims[word]) return undefined;
+  if (!/^[a-z]+$/.test(word) || word.length < minLen(s.size, s.no3) || s.claims[word]) return undefined;
   if (!findPath(s.board, s.size, word)) return undefined;
   s.claims[word] = uid;
   s.found[uid][word] = Math.max(0, Math.round((now - s.startAt) / 100));
@@ -333,7 +335,7 @@ const TBOT = {
 export function botTurn(s, uid, level, words, info) {
   const cfg = TBOT[level] || TBOT.medium;
   const rand = rng(hash(uid + ":" + s.round + ":" + s.turnNo + s.board.join("")));
-  const pool = [...words].filter((w) => !s.claims[w] && !info.hidden(w) && w.length <= cfg.maxLen && w.length >= minLen(s.size))
+  const pool = [...words].filter((w) => !s.claims[w] && !info.hidden(w) && w.length <= cfg.maxLen && w.length >= minLen(s.size, s.no3))
     .sort().filter((w) => info.common(w) || rand() < cfg.rare);
   const chance = pool.length ? cfg.base * Math.min(1, pool.length / cfg.k) : 0;
   if (rand() >= chance) return null;

@@ -8,7 +8,7 @@ const RULES = `<h2>🔠 How to play Word Shake</h2>
   <li>Everyone gets the same shaken-up letter grid. Find as many words as you can before the clock runs out.</li>
   <li><b>Swipe</b> across touching letters — sideways, up/down or diagonal. Each tile once per word. On a keyboard you can just <b>type</b> and press Enter.</li>
   <li>Tiles turn <b style="color:#4fe39a">green</b> while you're on a real word you haven't found yet.</li>
-  <li>Words need <b>3+ letters</b> (4+ on the big 5×5 board). <b>Qu</b> is one tile.</li>
+  <li>Words need <b>3+ letters</b> (4+ on the big 5×5 board, or with <b>No 3-letter words</b> on). <b>Qu</b> is one tile.</li>
   <li><b>Scoring:</b> 3–4 letters 1 · 5 letters 2 · 6 letters 3 · 7 letters 5 · 8+ letters 11.</li>
   <li><b>Classic rule:</b> if two or more players find the same word, it's crossed out and nobody scores it. Hunt for the words others miss!</li>
   <li>Scores add up across rounds. Tap any word on the results screen to see where it was hiding.</li>
@@ -49,12 +49,13 @@ const dictReady = fetch("words.txt").then((r) => r.text()).then((txt) => {
   Object.assign(D, { all, common, hidden, pre });
 }).catch((e) => console.error("word list failed to load", e));
 
-function goodBoard(size) {
+function goodBoard(size, no3) {
   if (!D.pre) return L.rollBoard(size);
-  const want = size === 5 ? 110 : 55;
+  const min = L.minLen(size, no3);
+  const want = size === 5 ? 110 : no3 ? 40 : 55;
   let best = null, bestN = -1;
   for (let i = 0; i < 40; i++) {
-    const b = L.rollBoard(size), n = L.solve(b, size, dict).size;
+    const b = L.rollBoard(size), n = L.solve(b, size, dict, min).size;
     if (n >= want) return b;
     if (n > bestN) { best = b; bestN = n; }
   }
@@ -63,7 +64,7 @@ function goodBoard(size) {
 let solvedKey = "", solvedWords = null;
 function allWords(s) {
   const k = s.round + ":" + s.board.join("");
-  if (k !== solvedKey && D.pre) { solvedKey = k; solvedWords = L.solve(s.board, s.size, dict); }
+  if (k !== solvedKey && D.pre) { solvedKey = k; solvedWords = L.solve(s.board, s.size, dict, L.minLen(s.size, s.no3)); }
   return k === solvedKey ? solvedWords : null;
 }
 const plans = new Map();
@@ -142,10 +143,11 @@ startRoom({
     { key: "mode", label: "Game mode", help: "Classic: everyone hunts alone. Battle Royale: first to find a word claims it. Last Word Standing: take turns — stuck means you're out.",
       choices: [{ v: "classic", label: "🔠 Classic" }, { v: "royale", label: "⚔️ Battle Royale" }, { v: "turns", label: "💀 Last Word Standing" }] },
     { key: "big", label: "Big board (5×5)", help: "More letters, more words. Words need 4+ letters." },
+    { key: "no3", label: "No 3-letter words", help: "Words need 4+ letters on the 4×4 board too. Fewer easy pickings, more hunting." },
     { key: "speed", label: "Speed round", help: "1:30 rounds instead of 3:00 (12-second turns in Last Word Standing). Frantic." },
     { key: "keepShared", label: "Shared words still score", help: "Classic mode only. Friendlier: words several players found aren't crossed out." },
   ],
-  newState: (players, options) => L.newState(players, options, now(), goodBoard(options && options.big ? 5 : 4)),
+  newState: (players, options) => L.newState(players, options, now(), goodBoard(options && options.big ? 5 : 4, !!(options && options.no3))),
   botMove: () => undefined, // bots play in real time from the loop below
   render(el, ctx) {
     C = ctx;
@@ -409,7 +411,7 @@ function onUp() {
 function cancelTrace() { tracing = false; trace = []; drawTrace(); idleWord(); }
 
 function wordState(w) {
-  if (!D.all || w.length < L.minLen(S.size)) return "";
+  if (!D.all || w.length < L.minLen(S.size, S.no3)) return "";
   if (mine.has(w)) return "dup";
   if (shared() && S.claims[w]) return "taken";
   return D.all.has(w) ? "good" : "";
@@ -450,7 +452,7 @@ addEventListener("keydown", (e) => {
 function judge(w, path) {
   trace = path; drawTrace();
   if (!D.all) return feedback("dup", "Loading words…", path);
-  if (w.length < L.minLen(S.size)) return feedback("bad", `${L.minLen(S.size)}+ letters`, path);
+  if (w.length < L.minLen(S.size, S.no3)) return feedback("bad", `${L.minLen(S.size, S.no3)}+ letters`, path);
   if (shared() && S.claims[w] && S.claims[w] !== me()) {
     const chip = ui.chips.querySelector(`[data-w="${w}"]`);
     if (chip) { chip.classList.remove("again"); void chip.offsetWidth; chip.classList.add("again"); }
@@ -726,7 +728,7 @@ function wireResults(el, s, res, best, animate, roundWinners) {
   });
   root.querySelector("#next")?.addEventListener("click", (e) => {
     e.target.disabled = true;
-    const b = goodBoard(s.size);
+    const b = goodBoard(s.size, s.no3);
     C.act((st) => (st.phase === "done" && st.round === s.round ? L.startRound(L.normalize(st), now(), b) : undefined))
       .catch(console.error).finally(() => { e.target.disabled = false; });
   });
