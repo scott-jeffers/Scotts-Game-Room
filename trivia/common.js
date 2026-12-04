@@ -8,7 +8,7 @@ export const CATS = {
   hist:  { name: "History",          emoji: "🏛️", c1: "#c2410c", c2: "#5a1e06" },
   sci:   { name: "Science & Nature", emoji: "🔬", c1: "#16a34a", c2: "#0b4a24" },
   art:   { name: "Art & Books",      emoji: "🎨", c1: "#db2777", c2: "#5e0f35" },
-  film:  { name: "Movies & TV",      emoji: "🎬", c1: "#7c3aed", c2: "#341670" },
+  film:  { name: "Movies, TV & Games",      emoji: "🎬", c1: "#7c3aed", c2: "#341670" },
   music: { name: "Music",            emoji: "🎵", c1: "#0891b2", c2: "#063d4d" },
   sport: { name: "Sports",           emoji: "⚽", c1: "#ca8a04", c2: "#523703" },
   food:  { name: "Food & Drink",     emoji: "🍕", c1: "#e11d48", c2: "#5c0a1f" },
@@ -61,6 +61,8 @@ export function prepare(q, r = Math.random) {
   }
   if (q.src) out.src = q.src;
   if (q.note) out.note = q.note;
+  if (q.f) out.f = q.f;
+  if (q.ni) out.ni = 1;
   return out;
 }
 
@@ -162,3 +164,49 @@ export const localDate = (d = new Date()) => {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 };
 export const prettyDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+// ---------- "Did you know?" + player feedback
+/** The fun fact shown after answering (from the start of the Wikipedia article). */
+export function factLine(q) {
+  return q.f ? `<div class="fact ${q.f.length > 150 ? "long" : ""}">💡 ${esc(q.f)}</div>` : "";
+}
+
+let fbMod = null;
+function fb() {
+  if (!fbMod) fbMod = import("../shared/firebase.js").then(async (m) => ({ ...m, user: await m.getUser() }));
+  return fbMod;
+}
+/**
+ * Record what happened so the nightly job can learn: k = "a" (answered; ok = right/wrong),
+ * "up" / "down" (liked / didn't), "flag" (looks wrong). Fire-and-forget; never blocks play.
+ */
+export function logEvent(qid, k, ok) {
+  if (!qid) return;
+  fb().then((f) => f.push(f.ref(f.db, `trivia-feedback/d-${localDate()}`), {
+    q: String(qid).slice(0, 80), k, ...(k === "a" ? { ok: ok ? 1 : 0 } : {}), at: Date.now(),
+  })).catch(() => {});
+}
+
+const VOTED_KEY = "trivia:voted";
+const voted = () => { try { return JSON.parse(localStorage.getItem(VOTED_KEY) || "{}"); } catch { return {}; } };
+/** 👍 👎 🚩 row under a revealed question, plus the Wikipedia link. */
+export function afterRow(q) {
+  const v = voted()[q.id];
+  const b = (k, label, title) => `<button class="fbk ${v === k ? "on" : ""}" data-fb="${k}" data-q="${esc(q.id)}" title="${title}" ${v ? "disabled" : ""}>${label}</button>`;
+  return `<div class="after">${learnMore(q)}<span class="fbks">${b("up", "👍", "Good question")}${b("down", "👎", "Not a fun one")}${b("flag", "🚩", "This looks wrong")}</span></div>`;
+}
+/** One delegated listener per container for the feedback buttons. */
+export function bindFeedback(root, onDone) {
+  if (root._fbBound) return;
+  root._fbBound = true;
+  root.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-fb]");
+    if (!btn || btn.disabled) return;
+    const id = btn.dataset.q, k = btn.dataset.fb;
+    const all = voted(); all[id] = k;
+    try { localStorage.setItem(VOTED_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-3000)))); } catch {}
+    logEvent(id, k);
+    btn.closest(".fbks")?.querySelectorAll("[data-fb]").forEach((x) => { x.disabled = true; x.classList.toggle("on", x === btn); });
+    if (onDone) onDone(k);
+  });
+}

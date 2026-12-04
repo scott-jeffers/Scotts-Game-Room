@@ -30,3 +30,5 @@ More than one Claude chat may be editing this repo at once.
 - Escape all user/data text with `esc()` before putting it in HTML.
 - Firebase drops empty objects/arrays — normalize state after reading.
 - Firebase data lives under `lobbies/<game>/<lobby>`; trivia's daily leaderboard uses `lobbies/trivia-daily/d-YYYY-MM-DD`.
+- Trivia player feedback (answers, 👍/👎/🚩) is append-only at `trivia-feedback/d-YYYY-MM-DD` (public read). The nightly
+  generator reads it to retire flagged questions and set difficulty; retired ids live in `trivia/tools/retired.json`.

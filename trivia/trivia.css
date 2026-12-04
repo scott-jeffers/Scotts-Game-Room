@@ -182,3 +182,23 @@
 .choice .cpic.flag img { object-fit: contain; padding: .3rem; }
 .choice .cpic { position: relative; }
 .choice.has-pic .picks { position: absolute; top: .35rem; right: .35rem; flex-wrap: wrap; justify-content: flex-end; max-width: 80%; }
+
+/* ---------- did you know + feedback ---------- */
+.fact { font-size: .82rem; line-height: 1.35; color: #e9e2ff; background: #ffffff0d; border: 1px solid var(--line);
+  border-radius: 10px; padding: .4rem .6rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.after { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
+.after .learn { flex: 1 1 auto; min-width: 0; text-align: left; }
+.fbks { display: flex; gap: .3rem; flex: none; }
+.fbk { padding: .2rem .45rem; min-height: 0; border-radius: 999px; font-size: .9rem; background: var(--panel-2); box-shadow: none; }
+.fbk.on { background: var(--accent); border-color: var(--accent); }
+.fbk:disabled:not(.on) { opacity: .35; }
+.rv .fact { -webkit-line-clamp: unset; }
+.tv-qcard .after { margin-top: auto; }
+
+/* After answering, the question card shrinks to its text so the fact and scores fit. */
+.tv.revealed .tv-qcard { flex: none; }
+.tv.revealed .tv-qtext { font-size: clamp(1rem, 2.3dvh, 1.2rem); margin: 0; }
+.tv.revealed:not(.pics) .tv-choices { flex: none; }
+.tv.revealed .tv-dock { flex: 1 1 auto; min-height: 0; justify-content: flex-end; }
+.tv .fact { display: block; max-height: calc(1.35em * 3 + .8rem); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.tv .fact:not(.long) { -webkit-mask-image: none; mask-image: none; }

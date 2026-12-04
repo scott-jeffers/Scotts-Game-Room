@@ -1,6 +1,6 @@
 import { startRoom } from "../../shared/room.js";
 import { sfx, toast, confetti, buzz } from "../../shared/fx.js";
-import { CATS, CAT_IDS, esc, loadCats, catPill, learnMore, preloadQ, choiceBtn, hash, initials } from "../common.js";
+import { CATS, CAT_IDS, esc, loadCats, catPill, learnMore, preloadQ, choiceBtn, hash, initials, factLine, afterRow, bindFeedback, logEvent } from "../common.js";
 import { newState, normalize, current, answer, allIn, reveal, next, ranking, botMove, LIMIT, REVEAL_MS } from "./logic.js";
 
 const RULES = `<h2>🎉 How to play Trivia Party</h2>
@@ -60,6 +60,7 @@ function render(el, ctx) {
     const s = normalize(structuredClone(ctx.state));
     latest = { el, ctx, s };
     bindTaps(el);
+    bindFeedback(el, (k) => toast(k === "flag" ? "Thanks — we'll check that one" : "Thanks!", "gold"));
     const q = current(s);
     const me = ctx.uid;
     const playing = !ctx.spectator && s.order.includes(me);
@@ -71,6 +72,7 @@ function render(el, ctx) {
     if (prev && prev.seq !== s.seq) {
       if (s.phase === "r" && playing) {
         const mine = s.last[me];
+        logEvent(q.id, "a", !!(mine && mine.ok));
         if (mine && mine.ok) { sfx.score(); buzz(15); if ((s.streaks[me] || 0) >= 3) toast(`🔥 ${s.streaks[me]} in a row!`, "gold"); }
         else { sfx.zero(); buzz([40, 30, 40]); }
       } else if (s.phase === "q") sfx.turn();
@@ -119,6 +121,7 @@ function render(el, ctx) {
           ? `✓ Correct! <b>+${fmt(mine.pts)}</b>${(s.streaks[me] || 0) >= 2 ? ` <span class="streak">🔥${s.streaks[me]}</span>` : ""}`
           : mine && mine.c >= 0 ? "✗ Not quite" : "⏰ Out of time"}</div>` : ""}
         ${q.note ? `<div class="note">${esc(q.note)}</div>` : ""}
+        ${factLine(q)}
         <ol class="standings">${r.map((p, i) => `
           <li class="${p.uid === me ? "me" : ""}"><span class="center">${["🥇", "🥈", "🥉"][i] || i + 1}</span>${av(p.uid, p.name)}
             <span class="nm">${esc(p.name)}</span>
@@ -142,7 +145,7 @@ function render(el, ctx) {
           <div class="tv-meta">${catPill(q.c)}<span class="tv-secs">${reveal ? "" : Math.max(0, Math.ceil((LIMIT - elapsed) / 1000))}</span></div>
           ${q.img && !reveal ? `<div class="tv-img"><img src="${esc(q.img)}" alt=""></div>` : ""}
           <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${esc(q.q)}</div>
-          ${reveal ? learnMore(q) : ""}
+          ${reveal ? afterRow(q) : ""}
         </div>
         <div class="tv-choices n${q.choices.length}">${q.choices.map(choice).join("")}</div>
         <div class="tv-dock party-dock">${dock}</div>

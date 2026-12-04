@@ -2,10 +2,11 @@
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
 import {
   CATS, CAT_IDS, esc, loadMeta, loadDaily, loadCats, rng, prepare, pickSet, points, TIME_LIMIT,
-  getSeen, markSeen, LETTERS, catPill, DIFF, preload, preloadQ, choiceBtn, learnMore, localDate, prettyDate,
+  getSeen, markSeen, LETTERS, catPill, DIFF, preload, preloadQ, choiceBtn, learnMore, factLine, afterRow, bindFeedback, logEvent, localDate, prettyDate,
 } from "./common.js";
 
 const app = document.getElementById("app");
+bindFeedback(app, (k) => toast(k === "flag" ? "Thanks — we'll check that one" : "Thanks!", "gold"));
 const NAME_KEY = "sgr:name";
 const DAILY_KEY = "trivia:daily";       // stats + history
 const PROGRESS_KEY = "trivia:progress"; // today's daily, mid-game
@@ -275,8 +276,12 @@ async function nextQuestion() {
   renderQ();
   const ok = await preloadQ(q);
   if (G.qs[G.i] !== q) return;
-  if (!ok) {
-    // Picture didn't load: swap in a spare (or just drop it) so nobody gets an unanswerable question.
+  if (!ok && !q.ni) {
+    // Picture didn't load but the question works as text: ask it without the picture.
+    delete q.img; delete q.ci;
+    q.q = q.q.replace(/ \((flag )?pictured\)/, "");
+  } else if (!ok) {
+    // A picture-only question ("Which dog breed is this?"): swap in a spare (or drop it).
     if (G.spares.length) G.qs[G.i] = G.spares.shift(); else G.qs.splice(G.i, 1);
     return nextQuestion();
   }
@@ -315,6 +320,7 @@ function answer(idx) {
   G.pick = idx;
   G.phase = "r";
   G.results.push({ ok, pts, ms, id: q.id, pick: idx });
+  logEvent(q.id, "a", ok); // teaches the nightly job how hard this question really is
   if (ok) {
     sfx.score(); buzz(15);
     if (G.streak >= 3) toast(`🔥 ${G.streak} in a row!`, "gold");
@@ -379,7 +385,8 @@ function renderQ(gained) {
           : last.pick === -1 ? "⏰ Out of time" : "✗ Not quite"}
       </div>
       ${q.note ? `<div class="note">${esc(q.note)}</div>` : ""}
-      ${learnMore(q)}
+      ${factLine(q)}
+      ${afterRow(q)}
       <button id="next" class="primary big">${lastOne ? "See results" : "Next question ›"}</button>`;
   } else {
     dock = `<div class="lifelines">
@@ -398,7 +405,7 @@ function renderQ(gained) {
       <div class="tv-qcard">
         <div class="tv-meta">${catPill(q.c)}${total ? `<span class="muted small">${G.i + 1} / ${total}</span>` : ""}
           <span class="tv-secs">${reveal ? "" : Math.ceil(G.limit / 1000)}</span></div>
-        ${q.img ? `<div class="tv-img ${loading ? "loading" : ""}">${loading ? "" : `<img src="${esc(q.img)}" alt="">`}</div>` : ""}
+        ${q.img && !reveal ? `<div class="tv-img ${loading ? "loading" : ""}">${loading ? "" : `<img src="${esc(q.img)}" alt="">`}</div>` : ""}
         <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${loading && !q.img ? "" : esc(q.q)}</div>
       </div>
       <div class="tv-choices n${q.choices.length}">${loading && q.ci ? "" : q.choices.map(choice).join("")}</div>
@@ -548,7 +555,8 @@ function showReview(res, back = showHub) {
           <div class="rv-q">${esc(q.q)}</div>
           <div class="rv-a">✓ ${esc(q.choices[q.ans])}${!r.ok && r.pick >= 0 ? ` <span class="muted">· you said ${esc(q.choices[r.pick])}</span>` : ""}</div>
           ${q.note ? `<div class="note">${esc(q.note)}</div>` : ""}
-          ${learnMore(q)}
+          ${factLine(q)}
+          ${afterRow(q)}
         </div>`;
       }).join("")}
       <button id="back" class="primary big">Done</button>
