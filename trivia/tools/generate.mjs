@@ -350,11 +350,7 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q1968; wdt:P1346 ?v. ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
     makers: [{ id: "sport-f1", kind: "pick", dPlus: 1, q: (s) => `Who won the ${s}?` }] },
-  // Sports themselves: where they started, and what they look like.
-  { id: "sport-origin", cat: "sport",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q31629; wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 30) ?v wdt:P31 wd:Q6256. OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
-    skip: (r) => /\(|^sport$|^ball game$/i.test(r.sLabel),
-    makers: [{ id: "sport-origin", kind: "pick", withImg: true, cap: 60, q: [(s) => `Which country gave the world ${s}?`, (s) => `${capFirst(s)} first took shape in which country?`] }] },
+  // What sports look like.
   { id: "sport-photo", cat: "sport",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q31629; wdt:P18 ?img. ${SL} ${ART}`,
     skip: (r) => /\(|^sport$|^ball game$|sports$/i.test(r.sLabel),
@@ -373,11 +369,6 @@ const SOURCES = [
     skip: (r) => /\d{4}/.test(r.sLabel) && +(/\d{4}/.exec(r.sLabel)[0]) < 1950,
     reduce: (vals) => (vals.size === 1 ? [...vals.keys()] : []), // stripped or shared titles: skip
     makers: [{ id: mid, kind: "pick", dPlus: 1, cap: 35, q }] })),
-  { id: "team-city", cat: "sport",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?lg { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?lg; wdt:P159 ?v.
-      FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
-    skip: (r) => norm(r.sLabel).includes(norm(r.vLabel)) || norm(r.vLabel).split(" ").some((w) => w.length > 3 && norm(r.sLabel).includes(w)),
-    makers: [{ id: "sport-team-city", kind: "pick", dPlus: 1, cap: 60, q: [(s) => `Which city do the ${s} call home?`, (s) => `To watch the ${s} at home, which city would you visit?`] }] },
 
   // ----- Food & Drink
   { id: "dish-country", cat: "food",
@@ -388,9 +379,10 @@ const SOURCES = [
     ] },
   { id: "drink-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?tn { "cocktail"@en "liqueur"@en "beer style"@en "distilled beverage"@en "tea"@en "soft drink"@en } ?t rdfs:label ?tn.
-      { ?s wdt:P31 ?t } UNION { ?s wdt:P279 ?t } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
+      { ?s wdt:P31 ?t } UNION { ?s wdt:P279 ?t } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15)
+      { ?v wdt:P31 wd:Q6256 } UNION { ?v wdt:P31 wd:Q3624078 } UNION { ?v wdt:P31 wd:Q3336843 } OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => /\(/.test(r.sLabel),
-    makers: [{ id: "food-drink", kind: "pick", withImg: true, cap: 80, q: [(s) => `Where does ${s} come from?`, (s) => `${s} (pictured) was first poured in which country?`] }] },
+    makers: [{ id: "food-drink", kind: "pick", withImg: true, cap: 80, q: [(s) => `Where does ${s} come from?`, (s) => `${capFirst(s)} (pictured) comes from which country?`] }] },
   { id: "cheese-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q10943 } UNION { ?s wdt:P279 wd:Q10943 } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     makers: [{ id: "food-cheese", kind: "pick", withImg: true, q: [(s) => `Where does ${s} cheese come from?`, (s) => `${s} (pictured) is a cheese from…`] }] },
