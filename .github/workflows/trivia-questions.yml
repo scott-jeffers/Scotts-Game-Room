@@ -29,7 +29,7 @@ jobs:
         run: |
           git config user.name "trivia-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add trivia/data
+          git add trivia/data trivia/tools/retired.json trivia/tools/facts-cache.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Trivia: nightly question refresh $(date -u +%F)"
           for i in 1 2 3; do

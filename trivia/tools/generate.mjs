@@ -352,7 +352,7 @@ const SOURCES = [
     makers: [{ id: "sport-f1", kind: "pick", dPlus: 1, q: (s) => `Who won the ${s}?` }] },
   // Sports themselves: where they started, and what they look like.
   { id: "sport-origin", cat: "sport",
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q31629; wdt:P495 ?v. { ?v wdt:P31 wd:Q6256 } UNION { ?v wdt:P31 wd:Q3624078 } OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q31629; wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 30) ?v wdt:P31 wd:Q6256. OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => /\(|^sport$|^ball game$/i.test(r.sLabel),
     makers: [{ id: "sport-origin", kind: "pick", withImg: true, cap: 60, q: [(s) => `Which country gave the world ${s}?`, (s) => `${capFirst(s)} first took shape in which country?`] }] },
   { id: "sport-photo", cat: "sport",
@@ -364,10 +364,11 @@ const SOURCES = [
     ["super-bowl", "Super Bowl", "sport-superbowl", (s) => `Which team won ${s}?`],
     ["nba-finals", "NBA Finals", "sport-nba-finals", (s) => `Which team won the ${s}?`],
     ["world-series", "World Series", "sport-world-series", (s) => `Which team won the ${s}?`],
-    ["stanley-cup", "Stanley Cup Final", "sport-stanley-cup", (s) => `Which team won the ${s}?`],
-    ["tour-de-france", "Tour de France", "sport-tour", (s) => `Who won the ${s}?`],
+    ["stanley-cup", ["Stanley Cup Finals", "Stanley Cup Final"], "sport-stanley-cup", (s) => `Which team won the ${s}?`],
+    ["masters", ["Masters Tournament"], "sport-masters", (s) => `Who won the ${s}?`],
+    ["kentucky-derby", ["Kentucky Derby"], "sport-derby", (s) => `Which horse won the ${s}?`],
   ].map(([id, name, mid, q]) => ({ id, cat: "sport", era: true,
-    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?comp rdfs:label "${name}"@en. ?s wdt:P3450|wdt:P31 ?comp; wdt:P1346 ?v. ${SL} ${ART}`,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?nm { ${[].concat(name).map((n) => `"${n}"@en`).join(" ")} } ?comp rdfs:label ?nm. ?s wdt:P3450|wdt:P31 ?comp; wdt:P1346 ?v. ${SL} ${ART}`,
     num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
     skip: (r) => /\d{4}/.test(r.sLabel) && +(/\d{4}/.exec(r.sLabel)[0]) < 1950,
     reduce: (vals) => (vals.size === 1 ? [...vals.keys()] : []), // stripped or shared titles: skip
