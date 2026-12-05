@@ -333,12 +333,13 @@ const SOURCES = [
   { id: "world-cup", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q19317; wdt:P1346 ?v. ${SL} ${ART}`,
     value: (r) => TEAM(r.vLabel),
-    makers: [{ id: "sport-worldcup", kind: "pick", q: (s) => `Which country won the ${s}?` }] },
+    makers: [{ id: "sport-worldcup", kind: "pick", cap: 15, q: (s) => `Which country won the ${s}?` }] },
   { id: "club-stadium", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?vimg ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P115 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?v wdt:P18 ?vimg } ${ART}`,
     makers: [
-      { id: "sport-stadium", kind: "pick", dPlus: 1, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
-      { id: "sport-stadium-rev", kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
+      // Soccer clubs dominate this query, so keep the share small: Sports should feel like every sport.
+      { id: "sport-stadium", kind: "pick", dPlus: 1, cap: 30, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
+      { id: "sport-stadium-rev", kind: "reverse", img: "v", needImg: true, cap: 20, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
     ] },
   { id: "us-league", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?v.
@@ -349,6 +350,33 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q1968; wdt:P1346 ?v. ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
     makers: [{ id: "sport-f1", kind: "pick", dPlus: 1, q: (s) => `Who won the ${s}?` }] },
+  // Sports themselves: where they started, and what they look like.
+  { id: "sport-origin", cat: "sport",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q31629; wdt:P495 ?v. { ?v wdt:P31 wd:Q6256 } UNION { ?v wdt:P31 wd:Q3624078 } OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
+    skip: (r) => /\(|^sport$|^ball game$/i.test(r.sLabel),
+    makers: [{ id: "sport-origin", kind: "pick", withImg: true, cap: 60, q: [(s) => `Which country gave the world ${s}?`, (s) => `${capFirst(s)} first took shape in which country?`] }] },
+  { id: "sport-photo", cat: "sport",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q31629; wdt:P18 ?img. ${SL} ${ART}`,
+    skip: (r) => /\(|^sport$|^ball game$|sports$/i.test(r.sLabel),
+    makers: [{ id: "sport-photo", kind: "image", cap: 70, q: ["Which sport is this?", "Name the sport in the picture.", "What's being played here?"] }] },
+  // Champions across North American leagues and cycling, matched by the competition's English name.
+  ...[
+    ["super-bowl", "Super Bowl", "sport-superbowl", (s) => `Which team won ${s}?`],
+    ["nba-finals", "NBA Finals", "sport-nba-finals", (s) => `Which team won the ${s}?`],
+    ["world-series", "World Series", "sport-world-series", (s) => `Which team won the ${s}?`],
+    ["stanley-cup", "Stanley Cup Final", "sport-stanley-cup", (s) => `Which team won the ${s}?`],
+    ["tour-de-france", "Tour de France", "sport-tour", (s) => `Who won the ${s}?`],
+  ].map(([id, name, mid, q]) => ({ id, cat: "sport", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?comp rdfs:label "${name}"@en. ?s wdt:P3450|wdt:P31 ?comp; wdt:P1346 ?v. ${SL} ${ART}`,
+    num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
+    skip: (r) => /\d{4}/.test(r.sLabel) && +(/\d{4}/.exec(r.sLabel)[0]) < 1950,
+    reduce: (vals) => (vals.size === 1 ? [...vals.keys()] : []), // stripped or shared titles: skip
+    makers: [{ id: mid, kind: "pick", dPlus: 1, cap: 35, q }] })),
+  { id: "team-city", cat: "sport",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?lg { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?lg; wdt:P159 ?v.
+      FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
+    skip: (r) => norm(r.sLabel).includes(norm(r.vLabel)) || norm(r.vLabel).split(" ").some((w) => w.length > 3 && norm(r.sLabel).includes(w)),
+    makers: [{ id: "sport-team-city", kind: "pick", dPlus: 1, cap: 60, q: [(s) => `Which city do the ${s} call home?`, (s) => `To watch the ${s} at home, which city would you visit?`] }] },
 
   // ----- Food & Drink
   { id: "dish-country", cat: "food",
@@ -357,6 +385,11 @@ const SOURCES = [
       { id: "food-dish", kind: "pick", withImg: true, cap: 120, q: [(s) => `Where does ${s} come from?`, (s) => `${s} (pictured) is a classic dish from…`, (s) => `To try ${s} where it was born, where would you go?`] },
       { id: "food-photo", kind: "image", minSl: 35, cap: 120, q: ["What dish is this?", "Name this dish.", "What's on the plate?"] },
     ] },
+  { id: "drink-country", cat: "food",
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?tn { "cocktail"@en "liqueur"@en "beer style"@en "distilled beverage"@en "tea"@en "soft drink"@en } ?t rdfs:label ?tn.
+      { ?s wdt:P31 ?t } UNION { ?s wdt:P279 ?t } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
+    skip: (r) => /\(/.test(r.sLabel),
+    makers: [{ id: "food-drink", kind: "pick", withImg: true, cap: 80, q: [(s) => `Where does ${s} come from?`, (s) => `${s} (pictured) was first poured in which country?`] }] },
   { id: "cheese-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q10943 } UNION { ?s wdt:P279 wd:Q10943 } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     makers: [{ id: "food-cheese", kind: "pick", withImg: true, q: [(s) => `Where does ${s} cheese come from?`, (s) => `${s} (pictured) is a cheese from…`] }] },
@@ -766,6 +799,9 @@ function mergeTemplate(oldQs, fresh, cap, stamp, retired) {
   return kept;
 }
 
+// Keep in step with trivia/common.js: these count as one question type when balancing.
+const TYPE_GROUP = { "sport-stadium": "soccer", "sport-stadium-rev": "soccer", "sport-worldcup": "soccer" };
+const typeKey = (q) => TYPE_GROUP[q.t] || q.t.replace(/-rev$/, "");
 function buildDaily(bankAll, daily, stamp) {
   const days = daily.days || {};
   const recent = new Set(daily.recent || []);
@@ -778,12 +814,19 @@ function buildDaily(bankAll, daily, stamp) {
     const used = { cat: {}, t: {} };
     const plan = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
     for (const d of plan) {
-      // Prefer questions players liked, then ones with a picture.
-      const cands = shuffle(pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]))
+      // Balanced: pick a category evenly, then a question type evenly within it, then a question.
+      // (Picking straight from the pool would favour whichever category or type has the most questions.)
+      const open = pool.filter((q) => !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[typeKey(q)]);
+      const atD = open.filter((q) => q.d === d);
+      const src = atD.length ? atD : open;
+      const cats = shuffle([...new Set(src.map((q) => q.c))]).sort((a, b) => (used.cat[a] || 0) - (used.cat[b] || 0));
+      const cat = cats[0];
+      const types = shuffle([...new Set(src.filter((q) => q.c === cat).map(typeKey))]);
+      const cands = shuffle(src.filter((q) => q.c === cat && typeKey(q) === types[0]))
         .sort((a, b) => (b.liked || 0) - (a.liked || 0) || (b.img || b.ai ? 1 : 0) - (a.img || a.ai ? 1 : 0));
       const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))]) || shuffle(pool.filter((x) => !pick.includes(x)))[0];
       if (!q) break;
-      pick.push(q); used.cat[q.c] = (used.cat[q.c] || 0) + 1; used.t[q.t] = 1;
+      pick.push(q); used.cat[q.c] = (used.cat[q.c] || 0) + 1; used.t[typeKey(q)] = 1;
     }
     // Swap in an "On this day" question for that date if we have one.
     const otd = bankAll.find((q) => q.otd === date.slice(5) && !recent.has(q.id));

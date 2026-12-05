@@ -70,23 +70,54 @@ export function prepare(q, r = Math.random) {
  * Pick `count` questions from `bank`: difficulty ramps easy → hard, categories and
  * templates are spread out, and recently seen questions are avoided when possible.
  */
+// Question types that count as one when balancing (a template and its reverse, or one sport's templates).
+const TYPE_GROUP = { "sport-stadium": "soccer", "sport-stadium-rev": "soccer", "sport-worldcup": "soccer" };
+export const typeKey = (q) => TYPE_GROUP[q.t] || q.t.replace(/-rev$/, "");
 export function pickSet(bank, count, { cats = null, seen = new Set(), r = Math.random, ramp = true } = {}) {
   let pool = bank.filter((q) => !cats || cats.includes(q.c));
   const fresh = pool.filter((q) => !seen.has(q.id));
   if (fresh.length >= count * 3) pool = fresh;
   pool = shuffle(pool, r);
+  // Balanced: choose a category evenly, then a question type evenly within it, then a question.
+  // Picking straight from the pool would favour whatever has the most questions (one big
+  // category, or one big template such as "which club plays at this stadium").
+  const byCat = new Map();
+  for (const q of pool) {
+    if (!byCat.has(q.c)) byCat.set(q.c, new Map());
+    const t = byCat.get(q.c);
+    const k = typeKey(q);
+    if (!t.has(k)) t.set(k, []);
+    t.get(k).push(q);
+  }
   const out = [];
   const lastT = [];
-  const catCount = {};
-  const perCat = cats && cats.length === 1 ? count : Math.ceil(count / Math.min(4, (cats || CAT_IDS).length)) + 1;
+  const catCount = {}, typeCount = {};
+  const nCats = byCat.size || 1;
+  const perCat = nCats === 1 ? count : Math.ceil(count / Math.min(4, nCats)) + 1;
+  const pickFrom = (list, n) => list[Math.floor(r() * n)];
   for (let i = 0; i < count; i++) {
     const want = !ramp ? 0 : i < count * 0.3 ? 1 : i < count * 0.7 ? 2 : 3;
-    const ok = (q, strict) => !out.includes(q) && !lastT.includes(q.t) && (catCount[q.c] || 0) < perCat
-      && (!strict || !want || q.d === want);
-    const q = pool.find((x) => ok(x, true)) || pool.find((x) => ok(x, false)) || pool.find((x) => !out.includes(x));
+    const okQ = (q, strict) => !out.includes(q) && (!strict || !want || q.d === want);
+    let chosen = null;
+    for (const strict of [true, false]) {
+      // categories with the fewest picks so far come first; ties broken at random
+      const catOrder = shuffle([...byCat.keys()], r).filter((c) => (catCount[c] || 0) < perCat)
+        .sort((a, b) => (catCount[a] || 0) - (catCount[b] || 0));
+      for (const c of catOrder) {
+        const types = shuffle([...byCat.get(c).keys()], r)
+          .filter((t) => !lastT.includes(t) && byCat.get(c).get(t).some((q) => okQ(q, strict)))
+          .sort((a, b) => (typeCount[a] || 0) - (typeCount[b] || 0));
+        if (!types.length) continue;
+        const qs = byCat.get(c).get(types[0]).filter((q) => okQ(q, strict));
+        chosen = pickFrom(qs, qs.length);
+        break;
+      }
+      if (chosen) break;
+    }
+    const q = chosen || pool.find((x) => !out.includes(x));
     if (!q) break;
-    out.push(q); catCount[q.c] = (catCount[q.c] || 0) + 1;
-    lastT.push(q.t); if (lastT.length > 3) lastT.shift();
+    out.push(q); catCount[q.c] = (catCount[q.c] || 0) + 1; typeCount[typeKey(q)] = (typeCount[typeKey(q)] || 0) + 1;
+    lastT.push(typeKey(q)); if (lastT.length > 3) lastT.shift();
   }
   return out;
 }
