@@ -8,11 +8,14 @@ The .bin is frequency-ordered, so only its first ~420 MB is needed:
 
 Writes (all static, no build step for the site):
   warmer/data/v/NNN.bin   guessable words + 8-bit unit vectors, sharded by word hash (see shard() / game.js)
-  warmer/data/t/dN.json   daily secret N: its 1,000 nearest words, similarity x10000 (word itself first),
-                          plus "bot": the computer player's solve, step by step (see bot_solve)
-  warmer/data/t/pN.json   practice secret N
+  warmer/data/t/dN.json   daily secret N (eN = easy practice, pN = hard practice): its 1,000 nearest words + similarity x10000 (word itself first),
+                          "q": similarity at fixed positions (to place any guess among all words),
+                          "c": 1 per top word that is an everyday word (hints prefer these),
+                          "t": part of speech (n/v/a, for clues),
+                          "bot": the Coach's solve, step by step (see bot_solve); "rival": the Rival's
   warmer/data/meta.json   counts + start date
 Guessable words = word2vec ∩ Word Shake's SCOWL dictionary (lowercase, letters only).
+Secret words also need WordNet (pip install nltk; NLTK_DATA=<dir holding corpora/wordnet>).
 """
 import json, os, random, sys
 import numpy as np
@@ -22,7 +25,12 @@ DICT = os.path.join(ROOT, "..", "wordshake", "words.txt")
 SHARDS = 512
 TOP = 1000
 START = "2026-12-07"
-N_DAILY, N_PRACTICE = 400, 300
+FIXED = ["session"]   # secrets already played (d0 = 2026-12-07); never change these
+BOT_MAX = 70          # skip secrets the computer needs more than this many guesses for (too odd for a daily)
+RIVAL = {"fuzz": 20, "cold": 0.5}   # the beatable Rival: picks among its top 20 ideas, uses cold clues less
+CONCRETE = {"noun.artifact", "noun.food", "noun.animal", "noun.plant", "noun.body", "noun.object",
+            "noun.substance", "noun.location", "noun.person"}
+N_DAILY, N_EASY, N_HARD = 400, 250, 300
 
 STOP = set("""about above across after again against almost alone along already also although always among another
 any anybody anyone anything anyway anywhere around away back became because become been before behind being below
@@ -43,7 +51,8 @@ genocide massacre slaughter killing killer corpse dead death die dying porn sexu
 cocaine heroin overdose gun guns shooting shooter bomb bombing slave slavery nazi racist racism hate cancer disease
 tumor victim victims hostage assault molest prostitute jihad militant execution lynch incest cult bitch damn hell
 penis vagina breast condom fetus pregnant divorce funeral grief mourn widow orphan lesbian gay bisexual
-transgender homosexual jewish muslim islamic christian catholic obesity herein thereof hereby""".split())
+transgender homosexual jewish muslim islamic christian catholic obesity herein thereof hereby mistress gunfire
+mortality cemetery militia tragedy wreck vicious corpse casualty casualties wounded injury disaster crash""".split())
 
 # --- The computer player ("Watch the computer solve it") ---------------------------------
 # Plays like a careful human, seeing only the scores of its own guesses:
@@ -52,6 +61,8 @@ transgender homosexual jewish muslim islamic christian catholic obesity herein t
 #  3. steer away from words that sit close to its cold guesses,
 #  4. don't waste guesses on other forms of a word already tried (car → cars) until it's very hot.
 PROBES = "person time water money food animal house music war science feeling sport color body car tree computer weather school city".split()
+# New topics to try when it has been stuck far from the secret for a while.
+PROBES2 = "problem plan family light power game business health travel nature art fire language energy price idea law change".split()
 SUFFIXES = ("ization", "ation", "ments", "ment", "ness", "ings", "ing", "ers", "ies", "ied", "ed", "es", "er", "ly", "s", "e", "y")
 
 def stem(w):
@@ -59,10 +70,17 @@ def stem(w):
         if len(w) - len(suf) >= 3 and w.endswith(suf): return w[: -len(suf)]
     return w
 
-def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=0.8, warm=0.18, minp=5, maxg=300):
-    """Returns steps [word, sim x100, reason, ref1, ref2, skipped, coldword]. reason: p probe / n near ref1 / b blend ref1+ref2."""
+def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=1.0, warm=5000, minp=5, maxg=300, stuck=8, far=2000, fuzz=0, seed=0):
+    """Returns steps [word, sim x10000, reason, ref1, ref2, skipped, coldword].
+    reason: p probe / r re-probe (stuck) / n near ref1 / b blend ref1+ref2.
+    It sees what a player sees: each guess's score and its position among all words.
+    fuzz > 0 makes it play more like a person (the Rival): instead of the model's single best next
+    word it picks at random among its top `fuzz` ideas, since people don't know the model's exact neighbours."""
+    rng = random.Random(f"{seed}:{secret}")
     idx = {w: i for i, w in enumerate(vocab)}
     t = X[idx[secret]]; XB = X[botids]; stems_b = [stem(vocab[i]) for i in botids]
+    allsims = np.sort(X @ t)[::-1]
+    pos = lambda sim: int(np.searchsorted(-allsims, -sim))   # 0 = the secret; < 1000 = top 1000
     g, seen, stems = [], set(), set()  # g: (vocab idx, sim)
     steps = []
     def add(i, reason, r1="", r2="", sk="", cw=""):
@@ -71,8 +89,17 @@ def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=0.8, warm=0.18, minp
         return vocab[i] == secret
     for w in PROBES:
         if add(idx[w], "p"): return steps
-        if len(g) >= minp and max(s for _, s in g) > warm: break
+        if len(g) >= minp and pos(max(s for _, s in g)) < warm: break   # found a lead: best probe is near-ish
+    extra = iter(PROBES2); since = 0
     while len(g) < maxg:
+        since += 1
+        # Stuck: many follow-ups and still nowhere near the top 1,000 → try a fresh topic.
+        if since > stuck and pos(max(s for _, s in g)) > far:
+            w2 = next((w for w in extra if w in idx and idx[w] not in seen), None)
+            if w2:
+                since = stuck - 3
+                if add(idx[w2], "r"): return steps
+                continue
         srt = sorted(g, key=lambda x: -x[1]); top = srt[:k]
         s = np.array([x[1] for x in top]); wts = np.exp((s - s.max()) * 100 / temp); wts /= wts.sum()
         q = sum(wi * X[x[0]] for wi, x in zip(wts, top))
@@ -81,11 +108,15 @@ def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=0.8, warm=0.18, minp
         if colds:
             near_cold = XB @ X[colds].T
             sc = raw - cold * near_cold.max(1)
-        hot = s.max() > 0.5
+        hot = pos(s.max()) < 1000
         def ok(j):
             i = botids[j]
             return i not in seen and (hot or stems_b[j] not in stems)
-        pick = next(j for j in np.argsort(-sc) if ok(j))
+        if fuzz:
+            ideas = [j for j in np.argsort(-sc)[: fuzz * 4] if ok(j)][:fuzz]
+            pick = rng.choice(ideas) if ideas else next(j for j in np.argsort(-sc) if ok(j))
+        else:
+            pick = next(j for j in np.argsort(-sc) if ok(j))
         naive = next(j for j in np.argsort(-raw) if ok(j))
         sk = cw = ""
         if colds and naive != pick:   # it passed over the obvious word because it sits near a cold guess
@@ -97,6 +128,12 @@ def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=0.8, warm=0.18, minp
         else: done = add(botids[pick], "b", r1, vocab[top[1][0]], sk, cw)
         if done: return steps
     raise RuntimeError(f"bot failed on {secret}")
+
+# Words the computer player and the hints never use (they come from news text, which is grim).
+GRIM = BLOCK | set("""stab stabs stabbing stabbed corpses bodies murdered murders murderer killed kills kill killing killings
+killers shot shots shooting shootings gunman gunmen raped beheaded bombs bomber bombers bombings suicides homicide
+homicides slain deaths dying wounds wounded strangled molested assaulted dismembered decapitated gruesome bloody
+blood mutilated victim's""".split())
 
 def shard(w):
     h = 2166136261
@@ -137,35 +174,80 @@ def main(binpath):
         head = " ".join(vocab[i] for i in ids).encode() + b"\n"
         open(os.path.join(vdir, f"{s:03d}.bin"), "wb").write(head + q[ids].tobytes())
 
-    # --- secret words
-    cands = []
-    for w in vocab:
+    # --- secret words: familiar base-form nouns, verbs and adjectives (WordNet), no names, nothing grim
+    from nltk.corpus import wordnet as wn   # pip install nltk; NLTK_DATA must hold corpora/wordnet
+    from collections import Counter
+    def familiar(w):
+        if not any(wn.morphy(w, p) == w for p in "nva"): return False   # base form only: not "begun", "pumps"
+        if wn.morphy(w, "v") not in (None, w): return False                # inflected verb: "swept", "frozen"
+        if wn.morphy(w, "a") not in (None, w): return False                # comparative: "smaller"
+        c = sum(l.count() for syn in wn.synsets(w) if syn.pos() != "r" for l in syn.lemmas() if l.name() == w)
+        return c >= 2 or rank[w] < 6000
+    def primary(w):
+        """Most common sense of w: (part of speech n/v/a, WordNet lexical file)."""
+        c = Counter()
+        for syn in wn.synsets(w):
+            if syn.pos() == "r": continue
+            for l in syn.lemmas():
+                if l.name() == w: c[({"s": "a"}.get(syn.pos(), syn.pos()), syn.lexname())] += l.count() + 0.1
+        return c.most_common(1)[0][0] if c else (None, None)
+    def plain(w, lo, hi, minlen):
         i = rank[w]
-        if not (dic[w] == "+" and 4 <= len(w) <= 9 and 300 <= i < 25000): continue
-        if w in STOP or w in BLOCK or rank.get(w.capitalize(), 10**9) < i: continue
-        if w.endswith("s") and (w[:-1] in dic or w[:-2] in dic or w[:-3] + "y" in dic): continue
-        if w.endswith(("ed", "ing", "ly", "est")): continue
-        cands.append(w)
-    random.Random(20261207).shuffle(cands)
-    secrets = cands[: N_DAILY + N_PRACTICE]
-    print("candidates:", len(cands))
+        if not (dic[w] == "+" and minlen <= len(w) <= 9 and lo <= i < hi): return False
+        if w in STOP or w in GRIM or w in FIXED or rank.get(w.capitalize(), 10**9) < i: return False
+        if w.endswith(("ed", "ing", "ly", "est")): return False
+        if w.endswith("s") and (w[:-1] in dic or w[:-2] in dic or w[:-3] + "y" in dic): return False   # plurals
+        return True
+    # Easy: concrete everyday nouns (things, food, animals, places, body, people). Used for the daily word.
+    easy = [w for w in vocab if plain(w, 200, 12000, 3) and wn.morphy(w, "n") == w
+            and primary(w)[0] == "n" and primary(w)[1] in CONCRETE]
+    # Hard: any familiar noun, verb or adjective, abstract ones included.
+    hard = [w for w in vocab if plain(w, 200, 15000, 4) and familiar(w)]
+    random.Random(20261207).shuffle(easy); random.Random(20261208).shuffle(hard)
+    print("candidates: easy %d, hard %d" % (len(easy), len(hard)))
 
-    botids = np.array([i for i, w in enumerate(vocab) if dic[w] == "+" and rank[w] < 30000 and len(w) >= 3])
-    bot_lens = []
+    botids = np.array([i for i, w in enumerate(vocab) if dic[w] == "+" and rank[w] < 30000 and len(w) >= 3 and w not in GRIM])
+    marks = sorted(set(int(round(x)) for x in np.geomspace(1000, len(vocab) - 2, 40)))   # log-spaced positions
+    common = np.zeros(len(vocab), bool); common[botids] = True
+    for i, w in enumerate(vocab):
+        if len(w) < 4 or w in STOP: common[i] = False
     tdir = os.path.join(ROOT, "data", "t"); os.makedirs(tdir, exist_ok=True)
-    for k, w in enumerate(secrets):
-        sims = X @ X[vocab.index(w)]
-        order = np.argsort(-sims)[:TOP]           # order[0] is the secret itself
-        out = {"w": w[::-1], "top": " ".join(vocab[i] for i in order),
-               "s": [int(round(float(sims[i]) * 10000)) for i in order],
-               "bot": bot_solve(w, vocab, X, botids)}
-        bot_lens.append(len(out["bot"]))
-        name = f"d{k}" if k < N_DAILY else f"p{k - N_DAILY}"
-        json.dump(out, open(os.path.join(tdir, name + ".json"), "w"), separators=(",", ":"))
-    json.dump({"start": START, "daily": N_DAILY, "practice": N_PRACTICE, "shards": SHARDS, "words": len(vocab)},
-              open(os.path.join(ROOT, "data", "meta.json"), "w"))
-    print("daily sample:", secrets[:40])
-    print("computer guesses: median %d, mean %.1f, max %d" % (np.median(bot_lens), np.mean(bot_lens), max(bot_lens)))
+    for f in os.listdir(tdir): os.remove(os.path.join(tdir, f))
+    used = set(); stats = {"coach": [], "rival": []}
+
+    def make(pool, n, prefix, fixed=()):
+        out_words = []
+        for w in list(fixed) + pool:
+            if len(out_words) == n: break
+            if w in used: continue
+            try:
+                coach = bot_solve(w, vocab, X, botids)
+                rival = bot_solve(w, vocab, X, botids, **RIVAL)
+            except RuntimeError: continue
+            if len(coach) > BOT_MAX and w not in fixed: continue
+            sims = X @ X[vocab.index(w)]
+            order = np.argsort(-sims); srt = sims[order]
+            out = {"w": w[::-1], "t": primary(w)[0] or "n",
+                   "top": " ".join(vocab[i] for i in order[:TOP]),
+                   "s": [int(round(float(x) * 10000)) for x in srt[:TOP]],
+                   # similarity at fixed positions, so the game can place any guess: "#2,300 of 54,182"
+                   "q": [[m, int(round(float(srt[m]) * 10000))] for m in marks] + [[len(vocab) - 1, int(round(float(srt[-1]) * 10000))]],
+                   "c": "".join("1" if common[i] else "0" for i in order[:TOP]),   # everyday words (hints, clues)
+                   "bot": coach, "rival": rival}
+            json.dump(out, open(os.path.join(tdir, f"{prefix}{len(out_words)}.json"), "w"), separators=(",", ":"))
+            used.add(w); out_words.append(w)
+            stats["coach"].append(len(coach)); stats["rival"].append(len(rival))
+        return out_words
+
+    daily = make(easy, N_DAILY, "d", FIXED)
+    peasy = make(easy, N_EASY, "e")
+    phard = make(hard, N_HARD, "p")
+    json.dump({"start": START, "daily": len(daily), "easy": len(peasy), "practice": len(phard),
+               "shards": SHARDS, "words": len(vocab)}, open(os.path.join(ROOT, "data", "meta.json"), "w"))
+    print("daily %d, easy %d, hard %d" % (len(daily), len(peasy), len(phard)))
+    print("daily sample:", daily[:30])
+    print("hard sample:", phard[:20])
+    for k, L in stats.items(): print("%s guesses: median %d, mean %.1f, max %d" % (k, np.median(L), np.mean(L), max(L)))
 
 if __name__ == "__main__":
     main(sys.argv[1])
