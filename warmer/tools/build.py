@@ -8,7 +8,8 @@ The .bin is frequency-ordered, so only its first ~420 MB is needed:
 
 Writes (all static, no build step for the site):
   warmer/data/v/NNN.bin   guessable words + 8-bit unit vectors, sharded by word hash (see shard() / game.js)
-  warmer/data/t/dN.json   daily secret N: its 1,000 nearest words, similarity x10000 (word itself first)
+  warmer/data/t/dN.json   daily secret N: its 1,000 nearest words, similarity x10000 (word itself first),
+                          plus "bot": the computer player's solve, step by step (see bot_solve)
   warmer/data/t/pN.json   practice secret N
   warmer/data/meta.json   counts + start date
 Guessable words = word2vec ∩ Word Shake's SCOWL dictionary (lowercase, letters only).
@@ -43,6 +44,59 @@ cocaine heroin overdose gun guns shooting shooter bomb bombing slave slavery naz
 tumor victim victims hostage assault molest prostitute jihad militant execution lynch incest cult bitch damn hell
 penis vagina breast condom fetus pregnant divorce funeral grief mourn widow orphan lesbian gay bisexual
 transgender homosexual jewish muslim islamic christian catholic obesity herein thereof hereby""".split())
+
+# --- The computer player ("Watch the computer solve it") ---------------------------------
+# Plays like a careful human, seeing only the scores of its own guesses:
+#  1. probe very different everyday topics until something is warm,
+#  2. guess the word that best fits its warmest few guesses (weighted toward the best),
+#  3. steer away from words that sit close to its cold guesses,
+#  4. don't waste guesses on other forms of a word already tried (car → cars) until it's very hot.
+PROBES = "person time water money food animal house music war science feeling sport color body car tree computer weather school city".split()
+SUFFIXES = ("ization", "ation", "ments", "ment", "ness", "ings", "ing", "ers", "ies", "ied", "ed", "es", "er", "ly", "s", "e", "y")
+
+def stem(w):
+    for suf in SUFFIXES:
+        if len(w) - len(suf) >= 3 and w.endswith(suf): return w[: -len(suf)]
+    return w
+
+def bot_solve(secret, vocab, X, botids, k=3, temp=4.0, cold=0.8, warm=0.18, minp=5, maxg=300):
+    """Returns steps [word, sim x100, reason, ref1, ref2, skipped, coldword]. reason: p probe / n near ref1 / b blend ref1+ref2."""
+    idx = {w: i for i, w in enumerate(vocab)}
+    t = X[idx[secret]]; XB = X[botids]; stems_b = [stem(vocab[i]) for i in botids]
+    g, seen, stems = [], set(), set()  # g: (vocab idx, sim)
+    steps = []
+    def add(i, reason, r1="", r2="", sk="", cw=""):
+        sim = float(X[i] @ t); g.append((i, sim)); seen.add(i); stems.add(stem(vocab[i]))
+        steps.append([vocab[i], int(round(sim * 10000)), reason, r1, r2, sk, cw])
+        return vocab[i] == secret
+    for w in PROBES:
+        if add(idx[w], "p"): return steps
+        if len(g) >= minp and max(s for _, s in g) > warm: break
+    while len(g) < maxg:
+        srt = sorted(g, key=lambda x: -x[1]); top = srt[:k]
+        s = np.array([x[1] for x in top]); wts = np.exp((s - s.max()) * 100 / temp); wts /= wts.sum()
+        q = sum(wi * X[x[0]] for wi, x in zip(wts, top))
+        raw = XB @ q; sc = raw.copy()
+        colds = [x[0] for x in srt[len(srt) // 2:]] if len(srt) >= 6 else []
+        if colds:
+            near_cold = XB @ X[colds].T
+            sc = raw - cold * near_cold.max(1)
+        hot = s.max() > 0.5
+        def ok(j):
+            i = botids[j]
+            return i not in seen and (hot or stems_b[j] not in stems)
+        pick = next(j for j in np.argsort(-sc) if ok(j))
+        naive = next(j for j in np.argsort(-raw) if ok(j))
+        sk = cw = ""
+        if colds and naive != pick:   # it passed over the obvious word because it sits near a cold guess
+            c = int(np.argmax(near_cold[naive])); csim = float(X[colds[c]] @ t)
+            if near_cold[naive, c] >= 0.4 and csim < s.max() * 0.6:   # only note clear cases
+                sk = vocab[botids[naive]]; cw = vocab[colds[c]]
+        r1 = vocab[top[0][0]]
+        if wts[0] > 0.7: done = add(botids[pick], "n", r1, "", sk, cw)
+        else: done = add(botids[pick], "b", r1, vocab[top[1][0]], sk, cw)
+        if done: return steps
+    raise RuntimeError(f"bot failed on {secret}")
 
 def shard(w):
     h = 2166136261
@@ -96,17 +150,22 @@ def main(binpath):
     secrets = cands[: N_DAILY + N_PRACTICE]
     print("candidates:", len(cands))
 
+    botids = np.array([i for i, w in enumerate(vocab) if dic[w] == "+" and rank[w] < 30000 and len(w) >= 3])
+    bot_lens = []
     tdir = os.path.join(ROOT, "data", "t"); os.makedirs(tdir, exist_ok=True)
     for k, w in enumerate(secrets):
         sims = X @ X[vocab.index(w)]
         order = np.argsort(-sims)[:TOP]           # order[0] is the secret itself
         out = {"w": w[::-1], "top": " ".join(vocab[i] for i in order),
-               "s": [int(round(float(sims[i]) * 10000)) for i in order]}
+               "s": [int(round(float(sims[i]) * 10000)) for i in order],
+               "bot": bot_solve(w, vocab, X, botids)}
+        bot_lens.append(len(out["bot"]))
         name = f"d{k}" if k < N_DAILY else f"p{k - N_DAILY}"
         json.dump(out, open(os.path.join(tdir, name + ".json"), "w"), separators=(",", ":"))
     json.dump({"start": START, "daily": N_DAILY, "practice": N_PRACTICE, "shards": SHARDS, "words": len(vocab)},
               open(os.path.join(ROOT, "data", "meta.json"), "w"))
     print("daily sample:", secrets[:40])
+    print("computer guesses: median %d, mean %.1f, max %d" % (np.median(bot_lens), np.mean(bot_lens), max(bot_lens)))
 
 if __name__ == "__main__":
     main(sys.argv[1])
