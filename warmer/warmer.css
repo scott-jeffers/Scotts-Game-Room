@@ -94,3 +94,10 @@
 .wm-lessons li { margin: .3rem 0; }
 .wm-lessons b { color: #ffd36b; }
 .wm-watch .wm-summary + .wm-last + .wm-head + .wm-list { max-height: none; }
+
+/* ---------- positions + coaching ---------- */
+.wm-tip { margin: 0; font-size: .85rem; line-height: 1.35; color: var(--muted); background: #3d8bfd14;
+  border: 1px solid #3d8bfd30; border-radius: 10px; padding: .35rem .6rem; }
+.wm-tip b { color: var(--text); }
+.wm-temp small { color: var(--muted); font-size: .75rem; margin-left: .15rem; }
+@media (max-width: 420px) { .wm-temp .lbl { display: none; } }

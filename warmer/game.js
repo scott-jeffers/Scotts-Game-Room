@@ -1,6 +1,6 @@
 // Warmer: hub (Daily + Practice), game screen, result + daily leaderboard. Firebase only for the leaderboard.
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
-import { makeLoader, clean, score, temp, heat, hintWord, dayNumber, byCloseness, botStory, TOP } from "./logic.js";
+import { makeLoader, clean, score, warmth, posOf, fmtPos, tip, hintWord, dayNumber, byCloseness, botStory, TOP } from "./logic.js";
 
 const app = document.getElementById("app");
 const L = makeLoader(new URL("data/", import.meta.url).href,
@@ -16,10 +16,11 @@ const RULES = `<h2>🌡️ How to play Warmer</h2>
 <ul>
   <li>Find the secret word. Every guess tells you how close its <b>meaning</b> is.</li>
   <li><b>Similarity</b> runs up to 100. Words that show up in the same kind of sentences score high: <i>coffee</i> and <i>tea</i> are close, <i>coffee</i> and <i>tractor</i> aren't.</li>
-  <li>If your word is one of the <b>1,000 nearest</b> to the secret, you get its rank: <b>999/1000</b> is the closest word of all; the secret itself is 1000.</li>
-  <li>Outside the top 1,000 you'll see 😐 Tepid, 🌬️ Cool or 🥶 Cold.</li>
-  <li>The secret is a plain English word — but similar isn't the same as synonym. Opposites, related things and other forms of the word (plurals, -ing) often score high.</li>
-  <li>Stuck? <b>💡 Hint</b> gives you a word closer than your best. <b>🏳️ Give up</b> shows the answer.</li>
+  <li><b>Position</b> says where your word ranks among all 54,000 words by closeness to the secret: <b>#1</b> is the very closest word. Scores vary from word to word, so position is the better guide.</li>
+  <li>Inside the <b>top 1,000</b> you get a 🔥 bar and an exact position. Outside it: 😐 Tepid (to #2,500) · 🌬️ Cool (to #7,500) · 🥶 Cold (to #20,000) · 🧊 Freezing.</li>
+  <li><b>Low scores are noisy.</b> Below the top few thousand, a 9 vs a 6 means little. If everything's cold, jump to a totally different topic instead of fine-tuning.</li>
+  <li>The secret is a plain English word (a noun, verb or adjective). Similar isn't the same as synonym: opposites, related things and other forms of the word (plurals, -ing) often score high.</li>
+  <li>The 🧭 line under the box gives a tip for where you are. <b>💡 Hint</b> gives a word closer than your best (your first hint lands just inside the top 1,000). <b>🏳️ Give up</b> shows the answer.</li>
   <li>After a game, <b>🤖 watch the computer solve it</b>. It explains every guess, which is a good way to pick up a strategy.</li>
   <li><b>📅 Daily:</b> same word for everyone. Fewest guesses tops the leaderboard. <b>🎲 Practice:</b> as many as you like.</li>
 </ul>
@@ -169,7 +170,11 @@ async function load(mode, name, key, extra = {}) {
   try {
     const p = await L.puzzle(name);
     const target = await L.vector(p.word);
-    const st = loadJSON(key, null) || { name, guesses: [], hints: 0, done: null };
+    const sw = [...p.word].reverse().join("");
+    let st = loadJSON(key, null);
+    // Word lists can be rebuilt; a saved game only counts if it was for this same secret.
+    if (!st || st.name !== name || (st.sw ? st.sw !== sw : mode === "practice")) st = { name, guesses: [], hints: 0, done: null };
+    st.sw = sw;
     G = { mode, name, p, target, st, key, ...extra };
     if (st.done) showResult(); else renderGame();
   } catch (e) { showError(e); }
@@ -208,22 +213,23 @@ function renderGame(last = null, msg = "") {
   const best = sorted[0];
   app.innerHTML = `${header(title)}
     <main class="wm-game">
-      <p class="wm-scale muted small">Nearest word: <b>${f2(p.sims[1])}</b> · 10th: <b>${f2(p.sims[10])}</b> · 1,000th: <b>${f2(p.sims[TOP - 1])}</b></p>
+      <p class="wm-scale muted small">Scores today: #1 is <b>${f2(p.sims[1])}</b> · #10 is <b>${f2(p.sims[10])}</b> · #1,000 is <b>${f2(p.sims[TOP - 1])}</b></p>
       <form class="wm-form" autocomplete="off">
         <input id="guess" placeholder="${st.guesses.length ? "Another word…" : "Type any word…"}" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30">
         <button class="primary" type="submit">Guess</button>
       </form>
       <p class="wm-msg ${msg ? "" : "hide"}">${msg}</p>
+      ${!msg && tip(p, st.guesses) ? `<p class="wm-tip">🧭 ${md(tip(p, st.guesses))}</p>` : ""}
       ${lastG ? `<div class="wm-last"><div class="muted small">Latest guess</div>${row(lastG, true)}</div>` : ""}
       ${st.guesses.length ? `
       <div class="wm-head"><span>#</span><span>Word</span><span>Score</span><span>Closeness</span></div>
       <div class="wm-list">${sorted.map((g) => row(g, lastG && g.word === lastG.word)).join("")}</div>`
       : `<div class="wm-empty muted">
           <p>Think of any word. You'll see how close its meaning is to the secret.</p>
-          <p class="small">A score near <b>${f2(p.sims[TOP - 1])}</b> or higher means you're in the top 1,000. Most first guesses land somewhere between 0 and 20.</p>
+          <p class="small">Start with a few very different words (an object, a feeling, an action, a place) and see which is warmest. Most first guesses land far from the secret, and that's normal.</p>
         </div>`}
       <div class="wm-actions">
-        <span class="muted small">${st.guesses.length} guess${st.guesses.length === 1 ? "" : "es"}${best ? ` · best ${best.rank ? `${heat(best.rank)} ${best.rank}` : f2(best.sim)}` : ""}</span>
+        <span class="muted small">${st.guesses.length} guess${st.guesses.length === 1 ? "" : "es"}${best ? ` · best ${warmth(p, best).e} ${posLabel(best)}` : ""}</span>
         <button class="small" id="hint">💡 Hint</button>
         <button class="small ghost" id="giveup">🏳️ Give up</button>
       </div>
@@ -235,10 +241,13 @@ function renderGame(last = null, msg = "") {
   if (!matchMedia("(pointer: coarse)").matches || st.guesses.length) input.focus({ preventScroll: true });
 }
 
+const posLabel = (g) => { if (g.found) return "found"; const pos = posOf(G.p, g); return pos === null ? f2(g.sim) : fmtPos(pos); };
+
 function row(g, isLast) {
-  const close = g.rank
-    ? `<span class="wm-bar"><i style="width:${Math.max(4, g.rank / 10)}%"></i></span><span class="wm-rank">${heat(g.rank)} ${g.rank}</span>`
-    : (() => { const t = temp(G.p, g.sim); return `<span class="wm-temp">${t.e} ${t.t}</span>`; })();
+  const w = warmth(G.p, g);
+  const close = g.found ? `<span class="wm-bar"><i style="width:100%"></i></span><span class="wm-rank">🎯</span>`
+    : g.rank ? `<span class="wm-bar"><i style="width:${Math.max(4, g.rank / 10)}%"></i></span><span class="wm-rank" title="${w.t}">${w.e} ${posLabel(g)}</span>`
+    : `<span class="wm-temp" title="${w.t}">${w.e} <span class="lbl">${w.t}</span> <small>${posLabel(g)}</small></span>`;
   return `<div class="wm-row ${isLast ? "last" : ""} ${g.rank ? "hot" : ""} ${g.found ? "found" : ""}">
     <span class="n">${g.n}</span><span class="w">${esc(g.word)}${g.hint ? " 💡" : ""}</span>
     <span class="s">${f2(g.sim)}</span><span class="c">${close}</span></div>`;
@@ -261,7 +270,7 @@ async function guess(raw, hint = false) {
     if (hint) G.st.hints = (G.st.hints || 0) + 1;
     if (g.found) return win();
     save();
-    if (g.rank >= 990) { sfx.big(); toast(`${heat(g.rank)} ${g.rank}/1000!`, "gold"); }
+    if (g.rank >= 990) { sfx.big(); toast(`🔥 ${posLabel(g)}! So close!`, "gold"); }
     else if (g.rank) sfx.score();
     else sfx.tap();
     renderGame(w);
@@ -369,7 +378,7 @@ function showResult() {
 
 // =====================================================================  WATCH THE COMPUTER
 // Replays the computer's solve (precomputed in tools/build.py) one guess at a time with its reasoning.
-const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+function md(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"); }
 const SPEEDS = [1, 2, 4];
 
 function watch() {
@@ -427,13 +436,17 @@ function watch() {
     const firstLead = story.find((s) => s.kind !== "p");
     const skips = story.filter((s) => s.skipped);
     const firstHot = story.find((s) => s.g.rank);
+    const reprobes = story.filter((s) => s.kind === "r");
+    const fams = story.filter((s) => s.family);
     const you = G.st.done === "won" ? G.st.guesses.length : null;
     const lessons = [
       `<b>Start wide.</b> It tried ${probes} very different topics before committing to <b>${esc(firstLead?.think.match(/\*\*(.+?)\*\*/)?.[1] || "")}</b>. One number means little until you can compare it.`,
       `<b>Follow the warmth.</b> Each guess was a word close in meaning to its best one or two guesses so far, not a random jump.`,
       skips.length ? `<b>Cold words are clues too.</b> ${skips.length} time${skips.length > 1 ? "s" : ""} it skipped an obvious next word (like <b>${esc(skips[0].skipped.word)}</b>) because it resembled a guess that scored low (<b>${esc(skips[0].skipped.cold)}</b>).`
         : `<b>Cold words are clues too.</b> When a guess came back colder, it stopped exploring in that direction.`,
-      firstHot ? `<b>Use the rank to zero in.</b> It reached the top 1,000 on guess ${firstHot.g.n}. After that, every guess aimed to push the rank closer to 1000.` : "",
+      reprobes.length ? `<b>Stuck? Change topic.</b> When it circled far from the secret for a while, it tried something new (<b>${esc(reprobes[0].g.word)}</b>) instead of fine-tuning low scores.` : "",
+      firstHot ? `<b>Zero in with position.</b> It reached the top 1,000 on guess ${firstHot.g.n}. After that, every guess aimed to beat its best position.` : "",
+      fams.length ? `<b>Hot words come in families.</b> Once it was in the top 1,000, it tried other forms of its best word (like <b>${esc(fams[0].g.word)}</b>).` : "",
     ];
     app.querySelector(".wm-think").outerHTML = `<section class="wm-summary card">
       <h2>🤖 Solved in ${story.length}</h2>
@@ -466,7 +479,7 @@ async function share() {
   // Progress line: closeness of guesses 1, 25%, 50%, 75%, last — without spoiling words.
   const marks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((st.guesses.length - 1) * f)))]
     .map((i) => st.guesses.slice(0, i + 1).reduce((b, g) => (g.sim > b.sim ? g : b)))
-    .map((g) => (g.found ? "🎯" : g.rank ? heat(g.rank) : temp(G.p, g.sim).e)).join(" → ");
+    .map((g) => warmth(G.p, g).e).join(" → ");
   const text = `🌡️ Warmer #${G.no} · solved in ${st.guesses.length}${st.hints ? ` (${st.hints}💡)` : ""}\n${marks}`;
   const url = new URL("./", location.href).href;
   try {
