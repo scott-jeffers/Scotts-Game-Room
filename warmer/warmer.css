@@ -211,3 +211,24 @@ body.wm .topbar { background: #121826e6; border-bottom-color: var(--line); }
 .wm-top { padding-top: .45rem; }
 .wm-nextclue:first-child { margin-left: 0; }
 .wm-controls .wm-cta { border: 0; color: var(--accent-ink); background: linear-gradient(90deg, var(--amber), var(--ember)); font-weight: 700; }
+
+/* ======================================================================  PHONE KEYBOARD
+   During a game the app is pinned to the visible area (--app-h / --app-top come from visualViewport,
+   see fitViewport in game.js), so the iPhone keyboard can't push the top of the game off screen. */
+body.wm.in-game { position: fixed; inset: 0; overflow: hidden; }
+body.wm.in-game #app { position: fixed; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100dvh); }
+body.wm .wm-form input { font-size: max(16px, 1.1rem); }   /* 16px+ stops iOS zooming in on focus */
+
+/* Keyboard up: compact. Keep progress (thermometer, best, clues), the list and the latest result;
+   hide the header, the tip and the tools row until the keyboard goes away. */
+body.wm.in-game.kb .topbar { display: none; }
+body.wm.in-game.kb .wm-game { gap: .35rem; }
+body.wm.in-game.kb .wm-top { padding-top: .35rem; }
+body.wm.in-game.kb .wm-best { margin-top: .15rem; font-size: .8rem; }
+body.wm.in-game.kb .wm-cluebox { margin-top: .3rem; min-height: 0; }
+body.wm.in-game.kb .wm-tiles i { width: 1.25rem; height: 1.5rem; font-size: .85rem; }
+body.wm.in-game.kb .wm-row { padding-top: .36rem; padding-bottom: .36rem; }
+body.wm.in-game.kb .wm-empty p + p { display: none; }
+body.wm.in-game.kb .wm-tip, body.wm.in-game.kb .wm-tools, body.wm.in-game.kb .wm-nextclue { display: none; }
+body.wm.in-game.kb .wm-dock { padding-top: .4rem; padding-bottom: .4rem; gap: .3rem; }
+body.wm.in-game.kb .wm-flash b, body.wm.in-game.kb .wm-flash .pos { font-size: 1.1rem; }

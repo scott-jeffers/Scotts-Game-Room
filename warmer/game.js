@@ -104,6 +104,24 @@ function liveStreak(stats) {
   return stats.last === localDate() || stats.last === y ? stats.streak || 0 : 0;
 }
 
+// =====================================================================  PHONE KEYBOARD
+// iPhone Safari doesn't shrink the page when the keyboard opens; it slides it up, pushing the
+// thermometer and clues off the top. During a game the app is pinned to the *visible* area
+// (visualViewport), and "kb" switches to a compact layout while the keyboard is up.
+const vv = window.visualViewport;
+function fitViewport() {
+  const h = vv ? vv.height : innerHeight;
+  const root = document.documentElement.style;
+  root.setProperty("--app-h", `${Math.round(h)}px`);
+  root.setProperty("--app-top", `${Math.round(vv ? vv.offsetTop : 0)}px`);
+  document.body.classList.toggle("kb", innerHeight - h > 120);
+}
+if (vv) { vv.addEventListener("resize", fitViewport); vv.addEventListener("scroll", fitViewport); }
+addEventListener("resize", fitViewport);
+fitViewport();
+// Any screen other than the game drops the cached game frame.
+new MutationObserver(() => { if (!app.querySelector("#guess")) delete app.dataset.screen; }).observe(app, { childList: true });
+
 // =====================================================================  HUB
 async function showHub() {
   document.body.classList.remove("in-game");
@@ -263,36 +281,47 @@ async function startPractice(level = "easy", fresh = false) {
 
 const save = () => saveJSON(G.key, G.st);
 
+// The game screen is built once per word, then updated in place. The text box is never re-created,
+// so on phones the keyboard stays open between guesses instead of closing and bouncing back.
 function renderGame(last = null, msg = "") {
   document.body.classList.add("in-game");
   const { p, st } = G;
-  const title = G.mode === "daily" ? `Daily #${G.no}` : PRACTICE[G.level].title;
-  document.title = `${title} · Warmer`;
+  if (app.dataset.screen !== `game:${G.name}` || !app.querySelector("#guess")) buildGame();
   const sorted = [...st.guesses].sort(byCloseness);
   const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[st.guesses.length - 1];
   const t = tip(p, st.guesses);
+  const $ = (q) => app.querySelector(q);
+  $("#wtop").innerHTML = gauge(st.guesses, lastG) + clueBlock(p, st.guesses.length);
+  const list = $("#wlist");
+  list.classList.toggle("wm-empty", !st.guesses.length);
+  list.innerHTML = st.guesses.length ? sorted.map((g) => row(g, lastG && g.word === lastG.word)).join("")
+    : `<p><b>Type any word.</b> You'll see how close its meaning is to the secret.</p>
+       <p>Start with a few very different words (an object, a feeling, an action, a place) and follow whichever is warmest. Most first guesses are ice cold. That's normal.</p>`;
+  // Closest guesses first, always in view: that's your progress. The latest guess is shown big in the dock.
+  list.scrollTop = 0;
+  $("#wflash").innerHTML = (msg ? `<p class="wm-msg">${msg}</p>` : lastG ? flash(lastG) : "") + (!msg && t ? `<p class="wm-tip">${md(t)}</p>` : "");
+  $("#wcount").textContent = plural(st.guesses.length, "guess");
+  $("#guess").placeholder = st.guesses.length ? "Another word" : "Type any word";
+}
+
+function buildGame() {
+  const title = G.mode === "daily" ? `Daily #${G.no}` : PRACTICE[G.level].title;
+  document.title = `${title} · Warmer`;
+  app.dataset.screen = `game:${G.name}`;
   app.innerHTML = `${header(title)}
     <main class="wm-game">
-      <section class="wm-top">
-        ${gauge(st.guesses, lastG)}
-        ${clueBlock(p, st.guesses.length)}
-      </section>
-      ${st.guesses.length ? `<div class="wm-list" aria-label="Your guesses, closest first">${sorted.map((g) => row(g, lastG && g.word === lastG.word)).join("")}</div>`
-      : `<div class="wm-list wm-empty">
-          <p><b>Type any word.</b> You'll see how close its meaning is to the secret.</p>
-          <p>Start with a few very different words (an object, a feeling, an action, a place) and follow whichever is warmest. Most first guesses are ice cold. That's normal.</p>
-        </div>`}
+      <section class="wm-top" id="wtop"></section>
+      <div class="wm-list" id="wlist" aria-label="Your guesses, closest first"></div>
       <div class="wm-dock">
-        ${msg ? `<p class="wm-msg">${msg}</p>` : lastG ? flash(lastG) : ""}
-        ${!msg && t ? `<p class="wm-tip">${md(t)}</p>` : ""}
+        <div id="wflash" aria-live="polite"></div>
         <form class="wm-form" autocomplete="off">
-          <input id="guess" aria-label="Your guess" placeholder="${st.guesses.length ? "Another word" : "Type any word"}" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30">
+          <input id="guess" aria-label="Your guess" enterkeyhint="go" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="30">
           <button type="submit">Guess</button>
         </form>
         <div class="wm-tools">
-          <span>${plural(st.guesses.length, "guess")}</span>
-          <button class="wm-link" id="hint">Hint</button>
-          <button class="wm-link" id="giveup">Give up</button>
+          <span id="wcount"></span>
+          <button type="button" class="wm-link" id="hint">Hint</button>
+          <button type="button" class="wm-link" id="giveup">Give up</button>
         </div>
       </div>
     </main>`;
@@ -300,7 +329,8 @@ function renderGame(last = null, msg = "") {
   app.querySelector(".wm-form").onsubmit = (e) => { e.preventDefault(); guess(input.value); };
   app.querySelector("#hint").onclick = useHint;
   app.querySelector("#giveup").onclick = giveUp;
-  if (!matchMedia("(pointer: coarse)").matches || st.guesses.length) input.focus({ preventScroll: true });
+  // On desktop, focus straight away. On phones, wait for a tap (opening the keyboard uninvited is jarring).
+  if (!matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
 }
 
 /** The latest guess, big, right above the input. */
@@ -336,14 +366,16 @@ let busy = false;
 async function guess(raw, hint = false) {
   if (busy || G.st.done) return;
   const w = clean(raw);
+  const input = app.querySelector("#guess");
   if (!w) return renderGame(null, "Type a single word, letters only.");
   const dup = G.st.guesses.find((g) => g.word === w);
-  if (dup) { buzz(); return renderGame(w, `Already guessed: <b>${esc(w)}</b> is ${posLabel(dup)}.`); }
+  if (dup) { buzz(); if (input) input.value = ""; return renderGame(w, `Already guessed: <b>${esc(w)}</b> is ${posLabel(dup)}.`); }
   busy = true;
   try {
     const vec = await L.vector(w);
     const s = score(G.p, w, vec, G.target);
-    if (!s) { buzz(); sfx.zero(); return renderGame(null, `<b>${esc(w)}</b> isn't in Warmer's word list. Try a plain dictionary word (no names).`); }
+    if (!s) { buzz(); sfx.zero(); input?.select(); return renderGame(null, `<b>${esc(w)}</b> isn't in Warmer's word list. Try a plain dictionary word (no names).`); }
+    if (input) input.value = "";
     const g = { ...s, n: G.st.guesses.length + 1, ...(hint ? { hint: 1 } : {}) };
     G.st.guesses.push(g);
     if (hint) G.st.hints = (G.st.hints || 0) + 1;
