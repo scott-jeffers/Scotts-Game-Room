@@ -157,9 +157,15 @@ export function tip(p, guesses) {
 }
 
 /** Free clues that unlock as you guess (same for everyone, so the leaderboard stays fair). */
-export const CLUE_AT = [3, 6, 10, 15];
+/**
+ * Free clues unlock as you guess (same for everyone, so the leaderboard stays fair):
+ * type at 2 guesses, length at 4, first letter at 6, a related word at 9, then one more letter
+ * every 3 guesses (2nd at 12, 3rd at 15, …), stopping one letter short of the whole word.
+ */
+export const CLUE_AT = [2, 4, 6, 9];
+export const LETTER_EVERY = 3;
 
-/** Related word for the last clue: an everyday word around #300, never a form of the secret. */
+/** Related word clue: an everyday word around #300, never a form of the secret. */
 export function clueWord(p) {
   for (let i = 300; i < TOP; i++) if (p.common?.[i] !== false && !sameFamily(p.top[i], p.word)) return p.top[i];
   return p.top[300];
@@ -167,20 +173,35 @@ export function clueWord(p) {
 
 /**
  * Clues for a game with n guesses so far.
- * → { list: [{ at, label, value, say, open }], next: { at, label } | null, justUnlocked }
+ * → { list: [{ at, kind, label, value, say, open }], letters (how many revealed), type, length (or 0 if hidden),
+ *     related (or ""), next: { at, label } | null, justUnlocked }
  */
 export function clues(p, n) {
+  const W = p.word.toUpperCase();
   const type = { n: "noun", v: "verb", a: "adjective" }[p.type];
   const typeSay = { n: "is a noun (a thing, person or place)", v: "is a verb (an action)", a: "is an adjective (it describes something)" }[p.type];
-  const all = [
-    type && { label: "Type", value: type, say: typeSay },
-    { label: "Letters", value: `${p.word.length} letters`, say: `has ${p.word.length} letters` },
-    { label: "Starts with", value: `starts with ${p.word[0].toUpperCase()}`, say: `starts with ${p.word[0].toUpperCase()}` },
-    { label: "Related", value: `near “${clueWord(p)}”`, say: `is related to **${clueWord(p)}** (about ${fmtPos(p.index.get(clueWord(p)) ?? 300)})` },
+  const rel = clueWord(p);
+  const list = [
+    type && { at: CLUE_AT[0], kind: "type", label: "word type", value: type, say: typeSay },
+    { at: CLUE_AT[1], kind: "length", label: "length", value: `${W.length} letters`, say: `has ${W.length} letters` },
+    { at: CLUE_AT[2], kind: "letter", label: "first letter", value: W[0], say: `starts with **${W[0]}**` },
+    { at: CLUE_AT[3], kind: "related", label: "related word", value: rel, say: `is related to **${rel}** (about ${fmtPos(p.index.get(rel) ?? 300)})` },
   ].filter(Boolean);
-  const list = all.map((c, i) => ({ ...c, at: CLUE_AT[i + (type ? 0 : 1)], open: n >= CLUE_AT[i + (type ? 0 : 1)] }));
+  for (let k = 2; k < W.length; k++) {
+    const ord = ["", "", "2nd", "3rd"][k] || `${k}th`;
+    list.push({ at: CLUE_AT[3] + LETTER_EVERY * (k - 1), kind: "letter", label: `${ord} letter`, value: W[k - 1], say: `starts with **${W.slice(0, k)}**` });
+  }
+  for (const c of list) c.open = n >= c.at;
+  const open = list.filter((c) => c.open);
   const next = list.find((c) => !c.open) || null;
-  return { list, next: next && { at: next.at, label: next.label }, justUnlocked: list.find((c) => c.at === n) || null };
+  return {
+    list, letters: open.filter((c) => c.kind === "letter").length,
+    type: open.some((c) => c.kind === "type") ? type : "",
+    length: open.some((c) => c.kind === "length") ? W.length : 0,
+    related: open.some((c) => c.kind === "related") ? rel : "",
+    next: next && { at: next.at, label: next.label },
+    justUnlocked: list.find((c) => c.at === n) || null,
+  };
 }
 
 /** Day number (0-based) since the first Warmer, from two YYYY-MM-DD dates. */

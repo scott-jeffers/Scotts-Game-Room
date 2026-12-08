@@ -1,7 +1,7 @@
 // node warmer/tools/test.mjs: checks the data files and logic.js agree.
 import { readFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
-import { makeLoader, score, hintWord, dayNumber, clean, cosine, posOf, fmtPos, warmth, tip, clues, clueWord, isHot, sameFamily, botStory, TOP, HOT, CLUE_AT } from "../logic.js";
+import { makeLoader, score, hintWord, dayNumber, clean, cosine, posOf, fmtPos, warmth, tip, clues, clueWord, isHot, sameFamily, botStory, TOP, HOT } from "../logic.js";
 
 const base = new URL("../data/", import.meta.url);
 const L = makeLoader(base.href,
@@ -53,14 +53,16 @@ for (const name of ["d0", "d1", "d2", "d5", `d${meta.daily - 1}`, "e0", "e3", `e
   const h2 = hintWord(p, [far, score(p, h, null, tv)]);
   assert.ok(p.index.get(h2) < p.index.get(h) && h2 !== p.word, "next hint is closer");
   assert.ok(tip(p, [far]) && tip(p, [far, far, far, far, far]).includes("different topic"));
-  // clues: type after 3, length after 6, first letter after 10, related word after 15
+  // clues: type at 2, length at 4, first letter at 6, related at 9, then a letter every 3, never the whole word
   assert.ok(["n", "v", "a"].includes(p.type), "has a word type");
-  assert.equal(clues(p, 2).list.filter((c) => c.open).length, 0);
-  assert.equal(clues(p, 3).justUnlocked.label, "Type");
-  assert.equal(clues(p, 9).list.filter((c) => c.open).length, 2);
-  assert.equal(clues(p, 15).list.filter((c) => c.open).length, 4);
-  assert.equal(clues(p, 15).next, null);
-  assert.ok(tip(p, Array(6).fill(far)).startsWith("🔓"), "tip announces a new clue");
+  assert.equal(clues(p, 1).list.filter((c) => c.open).length, 0);
+  assert.equal(clues(p, 2).justUnlocked.kind, "type");
+  assert.equal(clues(p, 3).length, 0); assert.equal(clues(p, 4).length, p.word.length);
+  assert.equal(clues(p, 6).letters, 1); assert.equal(clues(p, 11).letters, 1); assert.equal(clues(p, 12).letters, 2);
+  assert.equal(clues(p, 9).related, clueWord(p));
+  assert.equal(clues(p, 999).letters, p.word.length - 1, "never reveals the whole word");
+  assert.equal(clues(p, 999).next, null);
+  assert.ok(tip(p, Array(4).fill(far)).startsWith("🔓"), "tip announces a new clue");
   const cw = clueWord(p);
   assert.ok(p.index.get(cw) >= 300 && !sameFamily(cw, p.word) && cw !== p.word, `clue word ${cw}`);
   if (name.startsWith("d") && name !== "d0" || name.startsWith("e")) assert.equal(p.type, "n", "easy words are nouns");
