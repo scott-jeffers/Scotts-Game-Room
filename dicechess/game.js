@@ -36,6 +36,7 @@ let resignArmed = false, resignTimer = null;
 
 startRoom({
   id: "dicechess",
+  back: { href: "../chess/", label: "Chess" },
   title: "Dice Chess",
   emoji: "♟️",
   minPlayers: 2,

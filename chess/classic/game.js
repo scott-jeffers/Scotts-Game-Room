@@ -32,6 +32,7 @@ let showMoves = false;
 
 startRoom({
   id: "chess",
+  back: { href: "../", label: "Chess" },
   title: "Chess",
   emoji: "♔",
   version: "1.0",

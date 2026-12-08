@@ -30,9 +30,12 @@ const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ??
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 
+// ‹ goes up one level: from the Trivia hub to the games list, from anything else back to the hub.
 function header(title = "🧠 Trivia") {
+  const inside = title !== "🧠 Trivia";
   return `<header class="topbar">
-    <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
+    ${inside ? `<a class="home" href="./" aria-label="Back to Trivia">‹ <span>Trivia</span></a>`
+      : `<a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>`}
     <div class="title">${title}</div>
     <div class="extra">
       <button class="icon" data-help aria-label="How to play">?</button>
