@@ -269,4 +269,73 @@ t("bot finishes runs", () => {
     assert.ok(["over", "won"].includes(run.phase));
   }
 });
+t("stones match each other", () => {
+  assert.equal(ev("5D*stone 9C*stone"), "pair");
+  assert.equal(ev("5D*stone 9C*stone 3H*stone"), "trips");
+  assert.equal(ev("AS AH 5D*stone 9C*stone"), "twopair");
+  assert.equal(ev("AS AH AD 5D*stone 9C*stone"), "full");
+  assert.equal(ev("2D*stone 3D*stone 4D*stone 5D*stone 6D*stone"), "five");
+  assert.equal(ev("5D*stone"), "high");
+  assert.equal(ev("KS 5D*stone"), "high");
+  const r = L.evaluate(C("KS 5D*stone 9C*stone"));
+  assert.equal(r.type, "pair"); assert.equal(r.scoring.length, 2); // the King is a kicker
+});
+t("pair characters fire on any hand with a pair in it", () => {
+  for (const [spec, type] of [["9S 9H", "pair"], ["9S 9H 4D 4C", "twopair"], ["9S 9H 9D", "trips"], ["9S 9H 9D 4D 4C", "full"], ["5D*stone 9C*stone", "pair"]]) {
+    const a = runWith(spec, ["twins"]), b = runWith(spec, []);
+    const sa = L.scorePlay(a.run, a.ids, { preview: true }), sb = L.scorePlay(b.run, b.ids, { preview: true });
+    assert.equal(sa.type, type);
+    assert.ok(sa.total > sb.total, spec);
+  }
+  // Two Pair always beats Pair with the pair regulars.
+  const p = runWith("9S 9H 4D 4C", ["twins", "pitboss"]);
+  assert.ok(L.scorePlay(p.run, p.ids, { preview: true }).total > L.scorePlay(p.run, p.ids.slice(0, 2), { preview: true }).total);
+});
+t("hot streak treats Pair and Two Pair as the same kind", () => {
+  const ch = { id: "hotstreak", st: {} }, d = L.CHARACTERS.hotstreak;
+  d.onPlay(null, ch, "pair"); d.onPlay(null, ch, "twopair"); assert.equal(ch.st.m, 3);
+  d.onPlay(null, ch, "flush"); assert.equal(ch.st.m, 0);
+});
+t("gold pays per hand held", () => {
+  const { run, ids } = runWith("9S 9H 2D*gold 3C*gold KD");
+  run.rnd.target = 1e9; run.money = 0;
+  L.play(run, ids.slice(0, 2));
+  assert.equal(run.money, 2);
+  L.play(run, [run.rnd.held.find((id) => run.cards[id].upg === "gold")]);
+  assert.equal(run.money, 3);
+});
+t("card table: first change free, then it costs", () => {
+  const run = NR({ seed: "TBL" });
+  run.rnd.target = 1; L.play(run, [run.rnd.held[0]]); L.chooseTip(run, 0);
+  assert.equal(run.phase, "shop");
+  run.money = 10;
+  const id = run.deck[0], n = run.deck.length;
+  assert.equal(L.tableCost(run), 0);
+  assert.ok(!L.tableAction(run, "cut", { ids: [id] }).error);
+  assert.equal(run.deck.length, n - 1); assert.equal(run.money, 10); assert.equal(run.stats.removed, 1);
+  assert.equal(L.tableCost(run), 2);
+  const d = run.deck[0];
+  assert.ok(!L.tableAction(run, "dye", { ids: [d], suit: "H" }).error);
+  assert.equal(run.cards[d].s, "H"); assert.equal(run.money, 8);
+  const k = run.deck.find((x) => run.cards[x].r === 7);
+  L.tableAction(run, "nudge", { ids: [k], dir: 1 }); assert.equal(run.cards[k].r, 8);
+  const a = L.tableAction(run, "add", { r: 14, s: "S" }); assert.ok(run.deck.includes(a.added));
+  assert.ok(L.tableAction(run, "nudge", { ids: [a.added], dir: 1 }).error);
+});
+t("tricks work in the shop on the dealt cards; packs give 2 or 1", () => {
+  const run = NR({ seed: "SHOPTRICK" });
+  run.rnd.target = 1; L.play(run, [run.rnd.held[0]]); L.chooseTip(run, 0);
+  run.money = 50;
+  assert.equal(run.shop.hand.length, 8);
+  run.items = ["trick:demote", "trick:pawn"];
+  const c = run.shop.hand.find((id) => run.cards[id].r > 2), r0 = run.cards[c].r;
+  assert.ok(!L.useItem(run, 0, [c]).error); assert.equal(run.cards[c].r, r0 - 1);
+  const m = run.money, v = run.shop.hand[0];
+  assert.ok(!L.useItem(run, 0, [v]).error); assert.equal(run.money, m + 4); assert.ok(!run.deck.includes(v));
+  assert.ok(L.useItem.length);
+  const P = run.shop.pack, before = run.deck.length;
+  L.buyPack(run, 0);
+  if (P.pick === 2) { assert.ok(!P.taken); L.buyPack(run, 1); }
+  assert.ok(P.taken); assert.equal(run.deck.length, before + P.pick);
+});
 console.log(`✓ ${n} tests passed`);
