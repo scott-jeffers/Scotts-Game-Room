@@ -39,6 +39,7 @@ export function playerList(lobby) {
 /**
  * game = {
  *   id: "yahtzee", title: "Yahtzee", emoji: "🎲",
+ *   back: { href: "../", label: "Trivia" }   (optional: where the start screen's ‹ button goes; default Games)
  *   minPlayers, maxPlayers,
  *   newState(players) -> initial game state,
  *   render(el, ctx)   -> draw the game; ctx = { uid, lobby, players, state, me, act, restart, isHost }
@@ -50,11 +51,17 @@ export async function startRoom(game) {
   const params = new URLSearchParams(location.search);
   const presetLobby = cleanLobbyId(params.get("lobby"));
 
+  // The ‹ button goes up one level: from the start screen to the games list (or the game's hub),
+  // and from a lobby or game back to this game's start screen (a fresh page load, so the lobby
+  // is left exactly as before).
+  const up = game.back || { href: "../", label: "Games" };
+  let inside = false;
   showJoin();
 
   function header(extra = "") {
+    const back = inside ? { href: "./", label: game.title } : up;
     return `<header class="topbar">
-      <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
+      <a class="home" href="${back.href}" ${inside ? "data-leave" : ""} aria-label="Back to ${esc(back.label)}">‹ <span>${esc(back.label)}</span></a>
       <div class="title">${game.emoji || ""} ${esc(game.title)} ${extra}</div>
       <div class="extra">
         ${game.rules ? `<button class="icon" data-help aria-label="How to play">?</button>` : ""}
@@ -64,12 +71,22 @@ export async function startRoom(game) {
   }
   // Header buttons work on every screen.
   root.addEventListener("click", (e) => {
+    const leave = e.target.closest("[data-leave]");
+    if (leave && document.body.classList.contains("in-game")) {
+      // Mid-game: check first, so a stray tap doesn't drop you out of your friends' game.
+      e.preventDefault();
+      modal(`<h2>Leave this game?</h2><p>You'll go back to the ${esc(game.title)} start screen. Your friends can keep playing, and you can rejoin with lobby name <b>${esc(new URLSearchParams(location.search).get("lobby") || "")}</b>.</p>
+        <button class="big" id="confirm-leave">Leave game</button>`, "Stay");
+      document.querySelector("#confirm-leave").onclick = () => { location.href = leave.href; };
+      return;
+    }
     if (e.target.closest("[data-help]")) modal(game.rules);
     const m = e.target.closest("[data-mute]");
     if (m) { setMuted(!isMuted()); m.textContent = isMuted() ? "🔇" : "🔊"; }
   });
 
   function showJoin(error = "") {
+    inside = false;
     const savedName = localStorage.getItem(NAME_KEY) || "";
     root.innerHTML = `${header()}
       <main class="card join">
@@ -95,6 +112,7 @@ export async function startRoom(game) {
   }
 
   async function enter(name, lobbyId) {
+    inside = true;
     root.innerHTML = `${header()}<main class="card"><p>Connecting…</p></main>`;
     const user = await getUser();
     const uid = user.uid;

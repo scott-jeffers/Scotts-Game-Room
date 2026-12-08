@@ -89,10 +89,10 @@ export function confetti(count = 140) {
 }
 
 // ---------- modal ----------
-export function modal(html) {
+export function modal(html, closeLabel = "Got it") {
   const m = document.createElement("div");
   m.className = "modal";
-  m.innerHTML = `<div class="sheet">${html}<button class="primary big close">Got it</button></div>`;
+  m.innerHTML = `<div class="sheet">${html}<button class="primary big close">${closeLabel}</button></div>`;
   m.addEventListener("click", (e) => { if (e.target === m || e.target.classList.contains("close")) m.remove(); });
   document.body.appendChild(m);
 }
