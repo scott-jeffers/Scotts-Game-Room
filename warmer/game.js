@@ -16,8 +16,8 @@ const PRACTICE = { easy: { prefix: "e", count: "easy", title: "Easy practice" },
 const RULES = `<h2>How to play Warmer</h2>
 <ul class="wm-rules">
   <li>Find the secret word. Every guess tells you how close its <b>meaning</b> is.</li>
-  <li><b>Position</b> ranks your word among all 54,000 by closeness to the secret. <b>#1</b> is the closest word there is. The thermometer fills as your best position climbs.</li>
-  <li>The <b>hot zone</b> is the top 2,000. Above that, colors run from ice blue (far) to ember red (very close).</li>
+  <li><b>Position</b> ranks your word among all 54,000 by closeness to the secret. <b>#1</b> is the closest word there is.</li>
+  <li>Every guess is colored by how close it is, from ice blue (far) to ember red (very close). Your guesses line up closest first.</li>
   <li><b>Free clues</b> unlock as you guess, the same for everyone: word type after 2 guesses, length after 4, first letter after 6, a related word after 9, then one more letter every 3 guesses.</li>
   <li><b>Far scores are noisy.</b> If everything is blue, jump to a totally different topic instead of fine-tuning.</li>
   <li>Opposites, related things and other forms of the word (plurals, -ing) often score high. Similar isn't the same as synonym.</li>
@@ -266,30 +266,33 @@ async function startPractice(level = "easy", fresh = false) {
 
 const save = () => saveJSON(G.key, G.st);
 
-// The game screen works like Semantle's: an ordinary scrolling page (nothing pinned, no keyboard
-// tricks) with the text box near the top and your latest guess right under it, so a phone keyboard
-// covering the bottom half never hides what matters. It's built once per word and updated in place,
-// so the text box (and the keyboard) stays put between guesses.
+// The game screen ("color pills"): an ordinary scrolling page like Semantle's. Above the text box sit
+// two regions with FIXED heights (the latest-guess card and the clue row), so nothing above the text
+// box ever changes size and the box never moves when you guess or when the phone keyboard opens.
+// Everything that grows (messages, tips, your guesses as colored pills) lives below it. The page is
+// built once per word and updated in place, so the text box and the keyboard stay put.
 function renderGame(last = null, msg = "") {
   document.body.classList.remove("in-game");
   const { p, st } = G;
   if (app.dataset.screen !== `game:${G.name}` || !app.querySelector("#guess")) buildGame();
+  const n = st.guesses.length;
   const sorted = [...st.guesses].sort(byCloseness);
-  const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[st.guesses.length - 1];
+  const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[n - 1];
+  const best = sorted[0];
   const t = tip(p, st.guesses);
   const $ = (q) => app.querySelector(q);
-  $("#wtop").innerHTML = gauge(st.guesses, lastG) + clueBlock(p, st.guesses.length);
-  $("#wflash").innerHTML = msg ? `<p class="wm-msg">${msg}</p>` : lastG ? row(lastG, true, "wm-latest") : "";
-  $("#wtip").innerHTML = !msg && t ? md(t) : "";
+  $("#wcard").innerHTML = card(lastG);
+  $("#wcard").style.cssText = lastG ? `--h:${heatColor(heatT(lastG))}` : "";
+  $("#wcard").classList.toggle("cold", !!lastG && heatT(lastG) < 0.5);
+  $("#wcard").classList.toggle("empty", !lastG);
+  $("#wclue").innerHTML = clueRow(p, n);
+  $("#wcount").innerHTML = !n ? "" : `${plural(n, "guess")}${best ? ` · best <b style="color:${heatColor(heatT(best))}">${esc(best.word)}</b> ${posLabel(best)}` : ""}`;
+  $("#wmsg").innerHTML = msg ? `<span class="warn">${msg}</span>` : t ? md(t) : "";
   const list = $("#wlist");
-  list.classList.toggle("wm-empty", !st.guesses.length);
-  list.innerHTML = st.guesses.length ? sorted.map((g) => row(g, lastG && g.word === lastG.word)).join("")
-    : `<p><b>Type any word.</b> You'll see how close its meaning is to the secret.</p>
-       <p>Start with a few very different words (an object, a feeling, an action, a place) and follow whichever is warmest. Most first guesses are ice cold. That's normal.</p>`;
-  const nc = clues(p, st.guesses.length);
-  $("#wcount").textContent = plural(st.guesses.length, "guess") +
-    (nc.next && st.guesses.length >= nc.list[0].at ? ` · clue in ${nc.next.at - st.guesses.length}` : "");
-  $("#guess").placeholder = st.guesses.length ? "Another word" : "Type any word";
+  list.classList.toggle("wm-empty", !n);
+  list.innerHTML = n ? sorted.map((g) => pill(g, lastG && g.word === lastG.word)).join("")
+    : `<p>Start with a few very different words (an object, a feeling, an action, a place) and follow whichever is warmest. Most first guesses are ice cold. That's normal.</p>`;
+  $("#guess").placeholder = n ? "Another word" : "Type any word";
 }
 
 function buildGame() {
@@ -298,19 +301,17 @@ function buildGame() {
   app.dataset.screen = `game:${G.name}`;
   app.innerHTML = `${header(title)}
     <main class="wm-page wm-play">
-      <section class="wm-top" id="wtop"></section>
+      <section class="wm-card" id="wcard" aria-live="polite"></section>
+      <section class="wm-clue" id="wclue"></section>
       <form class="wm-form" autocomplete="off">
         <input id="guess" aria-label="Your guess" enterkeyhint="go" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="30">
         <button type="submit">Guess</button>
       </form>
-      <div id="wflash" aria-live="polite"></div>
-      <p class="wm-tip" id="wtip"></p>
-      <div class="wm-tools"><span id="wcount"></span>
-        <button type="button" class="wm-link" id="hint">Hint</button>
-        <button type="button" class="wm-link" id="giveup">Give up</button>
+      <div class="wm-under"><span id="wcount"></span>
+        <span class="wm-acts"><button type="button" class="wm-link" id="hint">Hint</button><button type="button" class="wm-link" id="giveup">Give up</button></span>
       </div>
-      <div class="wm-listhead"><span class="wm-cols"><span>score</span><span>position</span></span></div>
-      <div class="wm-list" id="wlist" aria-label="Your guesses, closest first"></div>
+      <p class="wm-note" id="wmsg"></p>
+      <div class="wm-pills" id="wlist" aria-label="Your guesses, closest first"></div>
     </main>`;
   const input = app.querySelector("#guess");
   app.querySelector(".wm-form").onsubmit = (e) => { e.preventDefault(); guess(input.value); };
@@ -320,19 +321,28 @@ function buildGame() {
   if (!matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
 }
 
-/** Clues: word type, then letter tiles that fill in, the related word, and what unlocks next. */
-function clueBlock(p, n) {
+/** The card above the text box: your latest guess, colored by its temperature. Same height when empty. */
+function card(g) {
+  if (!g) return `<small>Find the secret word</small><b>Guess anything</b><span class="pos"></span>`;
+  return `<small>${g.hint ? "Hint" : "You guessed"} · ${warmth(G.p, g).t}</small><b>${esc(g.word)}</b><span class="pos">${posLabel(g)}</span>`;
+}
+
+/** Clue row: letter tiles (or placeholders) and one short line. Fixed height from the start. */
+function clueRow(p, n) {
   const c = clues(p, n);
   const tiles = c.length
-    ? `<span class="wm-tiles" aria-label="${c.length} letters${c.letters ? `, starts with ${p.word.slice(0, c.letters).toUpperCase()}` : ""}">${[...p.word.toUpperCase()].map((ch, i) => `<i class="${i < c.letters ? "on" : ""}">${i < c.letters ? ch : ""}</i>`).join("")}</span>`
-    : "";
-  const left = c.next ? c.next.at - n : 0;
-  return `<div class="wm-cluebox">
-    ${tiles}
-    ${c.type ? `<span class="wm-type">${c.type}</span>` : ""}
-    ${c.related ? `<span class="wm-rel">near <b>${esc(c.related)}</b></span>` : ""}
-    ${c.next && n < c.list[0].at ? `<span class="wm-nextclue">First clue in ${plural(left, "guess")}</span>` : ""}
-  </div>`;
+    ? [...p.word.toUpperCase()].map((ch, i) => `<i class="${i < c.letters ? "on" : ""}">${i < c.letters ? ch : ""}</i>`).join("")
+    : `<i></i><i></i><i></i><i class="q">?</i><i></i><i></i>`;
+  const bits = [c.type, c.related ? `near ${esc(c.related)}` : ""].filter(Boolean);
+  const next = c.next ? (n < c.list[0].at ? `first clue in ${plural(c.next.at - n, "guess")}` : `next clue in ${c.next.at - n}`) : "";
+  return `<div class="wm-tiles ${c.length ? "" : "unknown"}" aria-label="${c.length ? `${c.length} letters${c.letters ? `, starts with ${p.word.slice(0, c.letters).toUpperCase()}` : ""}` : "Length not revealed yet"}">${tiles}</div>
+    <p>${[...bits, next].filter(Boolean).join(" · ") || "&nbsp;"}</p>`;
+}
+
+/** A guess as a pill, colored by heat. */
+function pill(g, isLast) {
+  const t = heatT(g);
+  return `<span class="wm-pill ${t < 0.5 ? "cold" : ""} ${isLast ? "last" : ""}" style="--h:${heatColor(t)}" title="Similarity ${f2(g.sim)}">${esc(g.word)}${g.hint ? "<em>hint</em>" : ""}<small>${posLabel(g)}</small></span>`;
 }
 
 const posLabel = (g) => { if (g.found) return "found"; const pos = posOf(G.p, g); return pos === null ? f2(g.sim) : fmtPos(pos); };
