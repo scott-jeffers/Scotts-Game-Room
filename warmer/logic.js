@@ -42,7 +42,7 @@ export function cosine(a, b) {
 export function parsePuzzle(j) {
   const top = j.top.split(" ");
   const index = new Map(top.map((w, i) => [w, i]));
-  return { word: [...j.w].reverse().join(""), top, sims: j.s.map((x) => x / 100), index };
+  return { word: [...j.w].reverse().join(""), top, sims: j.s.map((x) => x / 100), index, bot: j.bot || [] };
 }
 
 /**
@@ -113,4 +113,55 @@ export function makeLoader(base, fetchBuf, fetchJSON) {
     puzzle: async (name) => parsePuzzle(await fetchJSON(`${base}t/${name}.json`)),
     vector: async (w) => (await loadShard(shardOf(w))).get(w) || null,
   };
+}
+
+/**
+ * The computer's solve (built by tools/build.py) as a story: one entry per guess with what it was
+ * thinking before ("think") and what it learned after ("result"). Text uses **word** for bold.
+ * Returns [] for older data files without a solve.
+ */
+export function botStory(p) {
+  const steps = p.bot || [];
+  const out = [];
+  const simOf = new Map();
+  let best = null, hot = false, probes = 0, lastKey = "";
+  const fx = (n) => Number(n).toFixed(2);
+  steps.forEach(([w, s, r, r1, r2, sk, cw], i) => {
+    const sim = s / 100;
+    const ix = p.index.get(w);
+    const g = { word: w, sim, rank: ix === undefined ? 0 : TOP - ix, found: ix === 0, n: i + 1 };
+    let think;
+    if (r === "p") {
+      probes++;
+      think = i === 0
+        ? `I know nothing yet, so I'll start wide with very different everyday topics. Whichever scores best tells me where to head. First: **${w}**.`
+        : [`A totally different topic: **${w}**.`, `Another wide shot: **${w}**.`, `Still exploring. Try **${w}**.`][i % 3];
+    } else {
+      const key = r + r1 + r2;
+      if (out.length && out[out.length - 1].kind === "p") {
+        think = `**${r1}** scored best of my opening guesses (${fx(simOf.get(r1))}). I'll follow it: what means something close to **${r1}**? Try **${w}**.`;
+      } else if (r === "n") {
+        think = key === lastKey ? `**${r1}** is still my best. Another word near it: **${w}**.`
+          : `New best is **${r1}** (${fx(simOf.get(r1))}). Look around that word: **${w}**.`;
+      } else {
+        think = key === lastKey ? `Still hunting for a word that fits both **${r1}** and **${r2}**: **${w}**.`
+          : `My two best are **${r1}** (${fx(simOf.get(r1))}) and **${r2}** (${fx(simOf.get(r2))}). What fits both? **${w}**.`;
+      }
+      if (sk) think += ` (I'd usually try **${sk}**, but it's a lot like **${cw}**, which scored low, so I'll skip that direction.)`;
+      lastKey = key;
+    }
+    let result;
+    if (g.found) result = `🎯 Got it! The word is **${w}**.`;
+    else if (g.rank && !hot) result = `🔥 Top 1,000 (rank ${g.rank})! Now the rank tells me exactly how close I am.`;
+    else if (!best) result = `First clue: ${fx(sim)}. On its own that means little. I need something to compare it with.`;
+    else if (r === "p") result = sim > best.sim ? `⬆️ Warmest topic so far.` : `Not this topic. **${best.word}** is still warmer.`;
+    else if (sim > best.sim) result = `⬆️ Warmer! New best.`;
+    else if (sim > best.sim - 5) result = `↔️ About as warm as my best. A clue, but not a step forward.`;
+    else result = `⬇️ Colder. That's a clue too: steer away from words like **${w}**.`;
+    if (g.rank) hot = true;
+    if (!best || sim > best.sim) best = g;
+    simOf.set(w, sim);
+    out.push({ g, kind: r, think, result, skipped: sk ? { word: sk, cold: cw } : null });
+  });
+  return out;
 }

@@ -1,6 +1,6 @@
 // Warmer: hub (Daily + Practice), game screen, result + daily leaderboard. Firebase only for the leaderboard.
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
-import { makeLoader, clean, score, temp, heat, hintWord, dayNumber, byCloseness, TOP } from "./logic.js";
+import { makeLoader, clean, score, temp, heat, hintWord, dayNumber, byCloseness, botStory, TOP } from "./logic.js";
 
 const app = document.getElementById("app");
 const L = makeLoader(new URL("data/", import.meta.url).href,
@@ -20,6 +20,7 @@ const RULES = `<h2>🌡️ How to play Warmer</h2>
   <li>Outside the top 1,000 you'll see 😐 Tepid, 🌬️ Cool or 🥶 Cold.</li>
   <li>The secret is a plain English word — but similar isn't the same as synonym. Opposites, related things and other forms of the word (plurals, -ing) often score high.</li>
   <li>Stuck? <b>💡 Hint</b> gives you a word closer than your best. <b>🏳️ Give up</b> shows the answer.</li>
+  <li>After a game, <b>🤖 watch the computer solve it</b>. It explains every guess, which is a good way to pick up a strategy.</li>
   <li><b>📅 Daily:</b> same word for everyone. Fewest guesses tops the leaderboard. <b>🎲 Practice:</b> as many as you like.</li>
 </ul>
 <p class="muted small">Inspired by Semantle. Closeness comes from Google's word2vec model, trained on news articles, so it reflects how words are used — and it can be odd.</p>`;
@@ -342,11 +343,14 @@ function showResult() {
         <div class="row2"><button id="practice">🎲 Practice word</button><button id="home">Warmer home</button></div>`
       : `<button class="primary big" id="again">🎲 Another word</button>
          <button class="big ghost" id="home">Warmer home</button>`}
+      ${p.bot.length ? `<button class="big wm-watch-btn" id="watch">🤖 Watch the computer solve it</button>
+      <p class="muted small wm-watch-sub">It sees only the scores, like you, and explains each guess.</p>` : ""}
       <details class="wm-yours"><summary>Your guesses</summary>
         <div class="wm-list">${[...st.guesses].sort(byCloseness).map((g) => row(g, false)).join("")}</div>
       </details>
     </main>`;
   app.querySelector("#home").onclick = showHub;
+  app.querySelector("#watch")?.addEventListener("click", () => watch());
   if (!daily) { app.querySelector("#again").onclick = () => startPractice(true); return; }
   app.querySelector("#practice").onclick = () => startPractice();
   const boardEl = app.querySelector("#board");
@@ -361,6 +365,100 @@ function showResult() {
     post();
   };
   app.querySelector("#share").onclick = share;
+}
+
+// =====================================================================  WATCH THE COMPUTER
+// Replays the computer's solve (precomputed in tools/build.py) one guess at a time with its reasoning.
+const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const SPEEDS = [1, 2, 4];
+
+function watch() {
+  const story = botStory(G.p);
+  const W = { i: 0, paused: false, speed: Number(localStorage.getItem("warmer:watch-speed")) || 1, phase: "think", token: {} };
+  document.body.classList.add("in-game");
+  app.innerHTML = `${header("🤖 Computer's turn")}
+    <main class="wm-game wm-watch">
+      <div class="wm-think"><span class="bot">🤖</span><div><p id="think"></p><p id="said" class="said"></p></div></div>
+      <div class="wm-last hide" id="lastbox"><div class="muted small">Latest guess</div><div id="lastrow"></div></div>
+      <div class="wm-head"><span>#</span><span>Word</span><span>Score</span><span>Closeness</span></div>
+      <div class="wm-list" id="wlist"></div>
+      <div class="wm-actions">
+        <span class="muted small" id="wcount"></span>
+        <button class="small" id="wpause">⏸ Pause</button>
+        <button class="small" id="wspeed"></button>
+        <button class="small ghost" id="wskip">⏭ End</button>
+      </div>
+    </main>`;
+  const $ = (q) => app.querySelector(q);
+  const speedBtn = () => { $("#wspeed").textContent = `${W.speed}× speed`; };
+  speedBtn();
+
+  const draw = (n, showResult) => {
+    const shown = story.slice(0, n).map((s) => s.g);
+    const last = shown[shown.length - 1];
+    $("#wlist").innerHTML = [...shown].sort(byCloseness).map((g) => row(g, g === last)).join("");
+    $("#lastbox").classList.toggle("hide", !last);
+    if (last) $("#lastrow").innerHTML = row(last, true);
+    $("#wcount").textContent = `${n} guess${n === 1 ? "" : "es"}`;
+    const st = story[Math.max(0, showResult ? n - 1 : n)];
+    if (st) { $("#think").innerHTML = md(st.think); $("#said").innerHTML = showResult ? md(story[n - 1].result) : "…"; }
+  };
+  const wait = (ms) => new Promise((res) => { W.timer = setTimeout(res, ms / W.speed); });
+  const run = async () => {
+    const token = (W.token = {});
+    while (W.i < story.length) {
+      if (W.paused || token !== W.token || !document.body.contains($("#wlist") || document.createElement("i"))) return;
+      if (W.phase === "think") { draw(W.i, false); W.phase = "result"; await wait(story[W.i].skipped ? 2300 : 1100); }
+      else {
+        W.i++; draw(W.i, true); W.phase = "think";
+        const g = story[W.i - 1].g;
+        if (g.found) break;
+        if (g.rank >= 990) sfx.score(); else sfx.tap();
+        await wait(950);
+      }
+    }
+    if (token === W.token && W.i >= story.length) done();
+  };
+  const done = () => {
+    clearTimeout(W.timer); W.token = {};
+    W.i = story.length; draw(W.i, true);
+    sfx.win();
+    const probes = story.filter((s) => s.kind === "p").length;
+    const firstLead = story.find((s) => s.kind !== "p");
+    const skips = story.filter((s) => s.skipped);
+    const firstHot = story.find((s) => s.g.rank);
+    const you = G.st.done === "won" ? G.st.guesses.length : null;
+    const lessons = [
+      `<b>Start wide.</b> It tried ${probes} very different topics before committing to <b>${esc(firstLead?.think.match(/\*\*(.+?)\*\*/)?.[1] || "")}</b>. One number means little until you can compare it.`,
+      `<b>Follow the warmth.</b> Each guess was a word close in meaning to its best one or two guesses so far, not a random jump.`,
+      skips.length ? `<b>Cold words are clues too.</b> ${skips.length} time${skips.length > 1 ? "s" : ""} it skipped an obvious next word (like <b>${esc(skips[0].skipped.word)}</b>) because it resembled a guess that scored low (<b>${esc(skips[0].skipped.cold)}</b>).`
+        : `<b>Cold words are clues too.</b> When a guess came back colder, it stopped exploring in that direction.`,
+      firstHot ? `<b>Use the rank to zero in.</b> It reached the top 1,000 on guess ${firstHot.g.n}. After that, every guess aimed to push the rank closer to 1000.` : "",
+    ];
+    app.querySelector(".wm-think").outerHTML = `<section class="wm-summary card">
+      <h2>🤖 Solved in ${story.length}</h2>
+      <p class="muted">${you ? `You: <b>${you}</b> · Computer: <b>${story.length}</b>${you < story.length ? " · you beat it! 🏆" : you === story.length ? " · a tie!" : ""}` : `The word was <b>${esc(G.p.word)}</b>.`}</p>
+      <ol class="wm-lessons">${lessons.filter(Boolean).map((l) => `<li>${l}</li>`).join("")}</ol>
+      <div class="row2"><button id="wagain">▶ Watch again</button><button class="primary" id="wback">Back to results</button></div>
+    </section>`;
+    app.querySelector("#lastbox").classList.add("hide");
+    app.querySelector(".wm-actions").classList.add("hide");
+    app.querySelector("#wagain").onclick = () => watch();
+    app.querySelector("#wback").onclick = () => { W.token = {}; showResult(); };
+  };
+  $("#wpause").onclick = () => {
+    W.paused = !W.paused;
+    $("#wpause").textContent = W.paused ? "▶ Play" : "⏸ Pause";
+    if (W.paused) { clearTimeout(W.timer); W.token = {}; } else run();
+  };
+  $("#wspeed").onclick = () => {
+    W.speed = SPEEDS[(SPEEDS.indexOf(W.speed) + 1) % SPEEDS.length];
+    localStorage.setItem("warmer:watch-speed", W.speed); speedBtn();
+  };
+  $("#wskip").onclick = done;
+  // Leaving the screen (Back to results / home link) stops the loop: run() checks the token.
+  app.querySelector(".home").addEventListener("click", () => { W.token = {}; clearTimeout(W.timer); });
+  run();
 }
 
 async function share() {

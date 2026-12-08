@@ -36,3 +36,15 @@ for (const name of ["d0", "d1", "d2", `d${meta.daily - 1}`, "p0", `p${meta.pract
   console.log(name.padEnd(5), p.word.padEnd(12), "nearest:", p.top.slice(1, 6).join(", "), "| 1000th", p.sims[TOP - 1], "| hint", h);
 }
 console.log(`ok — ${checked} similarities checked, worst error ${worst.toFixed(3)} points`);
+
+// The computer's solve: valid, ends on the secret, and the story reads.
+const { botStory } = await import("../logic.js");
+for (const name of ["d0", "d3", "p7"]) {
+  const p = await L.puzzle(name);
+  const story = botStory(p);
+  assert.ok(story.length > 0, "has a solve");
+  assert.ok(story.at(-1).g.found && story.at(-1).g.word === p.word, "solve ends on the secret");
+  assert.equal(new Set(story.map((s) => s.g.word)).size, story.length, "no repeated guesses");
+  for (const s of story) assert.ok(s.think && s.result && !/undefined|NaN/.test(s.think + s.result), s.think);
+  console.log(`${name} computer solved "${p.word}" in ${story.length}:`, story.slice(4, 8).map((s) => `${s.think} → ${s.result}`).join("\n   "));
+}
