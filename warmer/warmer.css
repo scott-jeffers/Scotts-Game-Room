@@ -213,36 +213,54 @@ body.wm .topbar { background: #121826e6; border-bottom-color: var(--line); }
 .wm-controls .wm-cta { border: 0; color: var(--accent-ink); background: linear-gradient(90deg, var(--amber), var(--ember)); font-weight: 700; }
 
 
-/* ======================================================================  GAME PAGE (Semantle-style)
-   An ordinary scrolling page: thermometer + clues, then the text box near the top, the latest guess
-   right under it, then the list. A phone keyboard covers only the bottom, never what matters. */
-.wm-play { padding-top: .2rem; }
-.wm-play .wm-top { padding-top: .5rem; }
-.wm-play .wm-form { margin-top: .8rem; }
-.wm-play .wm-form input { font-size: max(16px, 1.1rem); }   /* 16px+ stops iOS zooming in on focus */
-#wflash { margin-top: .5rem; }
-#wflash:empty { display: none; }
-.wm-row.wm-latest { margin: 0; box-shadow: inset 0 0 0 1.5px #ffffffb0; }
-.wm-tip { margin: .45rem 0 0; }
-.wm-tip:empty { display: none; }
-.wm-listhead { display: flex; align-items: baseline; justify-content: space-between; margin: 1rem 0 .35rem; padding: 0 .7rem 0 .2rem;
-  font-size: .78rem; color: var(--muted); }
-.wm-cols { display: grid; grid-template-columns: 4.2rem 4.6rem; gap: .5rem; text-align: right; }
-.wm-play .wm-list { flex: none; overflow: visible; margin: 0; padding: 0; }
-.wm-play .wm-empty { padding: 1.4rem .5rem; }
-.wm-play .wm-tools { justify-content: flex-end; margin-top: .8rem; padding-bottom: 1rem; }
-@media (max-width: 380px) { .wm-cols { grid-template-columns: 3.6rem 4.2rem; } }
+/* ======================================================================  GAME PAGE ("color pills")
+   An ordinary scrolling page (like Semantle). The card and clue row ABOVE the text box have fixed heights
+   from the first moment, so the text box never moves: not when you guess, not when a clue unlocks, not
+   when the phone keyboard opens. Everything that grows sits below the box. */
+.wm-play { padding-top: .55rem; max-width: 480px; }
 
-/* compact top so the text box sits high (phone keyboards cover the bottom half) */
-.wm-play .wm-top { padding-top: .35rem; }
-.wm-play .wm-gauge .tube { height: 11px; }
-.wm-play .wm-best { margin-top: .2rem; font-size: .82rem; }
-.wm-play .wm-cluebox { margin-top: .4rem; min-height: 0; gap: .3rem .5rem; }
-.wm-play .wm-tiles i { width: 1.35rem; height: 1.6rem; font-size: .9rem; border-radius: 5px; }
-.wm-play .wm-type { padding: 0 .5rem; font-size: .8rem; }
-.wm-play .wm-form { margin-top: .6rem; }
-.wm-play .wm-nextclue { margin-left: 0; }
+.wm-card { height: 4.6rem; border-radius: 20px; padding: .55rem 1rem .6rem; display: grid; grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr; column-gap: .8rem; align-items: end; overflow: hidden;
+  background: var(--h, #1f2638); color: #1d0e05; transition: background-color .35s ease; }
+.wm-card small { grid-column: 1 / -1; align-self: start; font-size: .8rem; opacity: .72; }
+.wm-card b { font-family: var(--disp); font-weight: 800; font-size: clamp(1.5rem, 8vw, 2rem); line-height: 1; letter-spacing: -.02em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-card .pos { font-family: var(--disp); font-weight: 800; font-size: 1.45rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.wm-card.cold { color: #0b1830; }
+.wm-card.empty { color: var(--text); background: #1f2638; }
+.wm-card.empty small { opacity: 1; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
-.wm-play .wm-tools { justify-content: flex-start; margin-top: .8rem; padding: 0 .2rem; }
-.wm-play .wm-tools span { margin-right: auto; }
-.wm-play .wm-listhead { justify-content: flex-end; margin: .35rem 0 .3rem; }
+.wm-clue { height: 3.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; }
+.wm-clue .wm-tiles { display: flex; gap: 4px; }
+.wm-clue .wm-tiles i { width: 1.45rem; height: 1.65rem; display: grid; place-items: center; border: 0; border-radius: 7px;
+  background: #ffffff10; font: 800 .95rem var(--disp); font-style: normal; color: var(--text); }
+.wm-clue .wm-tiles i.on { background: #fff; color: #141826; }
+.wm-clue .wm-tiles.unknown i { background: #ffffff08; }
+.wm-clue .wm-tiles.unknown i.q { color: var(--muted); font-weight: 600; }
+.wm-clue p { margin: 0; height: 1.1rem; font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+.wm-play .wm-form { margin: .1rem 0 0; gap: .4rem; }
+.wm-play .wm-form input { flex: 1; min-width: 0; margin: 0; border: 0; border-radius: 99px; background: #ffffff12;
+  font-size: max(16px, 1.1rem); padding: .72rem 1.15rem; }   /* 16px+ stops iOS zooming in on focus */
+.wm-play .wm-form input:focus { outline: 2px solid #ffffff55; outline-offset: 0; }
+.wm-play .wm-form button { border-radius: 99px; padding: 0 1.4rem; background: #fff; color: #141826; box-shadow: none; }
+
+.wm-under { display: flex; align-items: baseline; gap: .6rem; margin: .65rem .3rem 0; font-size: .82rem; color: var(--muted); min-height: 1.2rem; }
+.wm-under #wcount { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-under b { font-family: var(--disp); }
+.wm-acts { flex: none; display: flex; gap: .7rem; }
+.wm-acts .wm-link { padding: 0; font-size: .82rem; }
+.wm-note { margin: .4rem .3rem 0; font-size: .82rem; line-height: 1.35; color: var(--muted); }
+.wm-note:empty { display: none; }
+.wm-note b { color: var(--text); }
+.wm-note .warn { color: var(--amber); }
+
+.wm-pills { display: flex; flex-wrap: wrap; gap: .35rem; margin: .85rem 0 1.5rem; }
+.wm-pill { display: inline-flex; align-items: baseline; gap: .3rem; border-radius: 99px; padding: .32rem .75rem;
+  font-weight: 650; color: #1d0e05; background: var(--h); }
+.wm-pill small { font-weight: 500; font-size: .78rem; opacity: .68; font-variant-numeric: tabular-nums; }
+.wm-pill em { font-style: normal; font-size: .68rem; opacity: .7; }
+.wm-pill.cold { color: #0b1830; }
+.wm-pill.last { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
+.wm-pills.wm-empty { display: block; color: var(--muted); font-size: .9rem; line-height: 1.45; text-align: center; padding: .6rem 1rem; }
