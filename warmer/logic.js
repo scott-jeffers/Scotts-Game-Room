@@ -147,8 +147,8 @@ export function hintWord(p, guessed) {
 /**
  * A coaching tip for where the player is right now ("" if none). Text uses **word** for bold.
  */
-export function tip(p, guesses, hints = 0) {
-  const c = clues(p, guesses.length, hints);
+export function tip(p, guesses, hints = 0, freeClues = true) {
+  const c = clues(p, freeClues ? guesses.length : 0, hints);
   if (c.justUnlocked) return `🔓 New clue: the secret word ${c.justUnlocked.say}`;
   if (!guesses.length) return "";
   const best = guesses.reduce((b, g) => (g.sim > b.sim ? g : b));

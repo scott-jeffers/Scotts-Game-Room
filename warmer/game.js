@@ -8,6 +8,9 @@ const L = makeLoader(new URL("data/", import.meta.url).href,
   (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`Couldn't load ${u}`); return r.json(); }));
 
 const NAME_KEY = "sgr:name";
+// Free clues on/off (home screen switch). On unless turned off. Hint still reveals clues either way.
+const CLUES_KEY = "warmer:clues";
+const cluesOn = () => { try { return localStorage.getItem(CLUES_KEY) !== "off"; } catch { return true; } };
 const STATS_KEY = "warmer:stats";
 const DAY_KEY = (d) => `warmer:day:${d}`;
 const PRACTICE_KEY = (level) => `warmer:practice:${level}`;
@@ -18,7 +21,7 @@ const RULES = `<h2>How to play Warmer</h2>
   <li>Find the secret word. Every guess tells you how close its <b>meaning</b> is.</li>
   <li><b>Position</b> ranks your word among all 54,000 by closeness to the secret. <b>#1</b> is the closest word there is.</li>
   <li>Every guess is colored by how close it is, from ice blue (far) to ember red (very close). Your guesses line up closest first.</li>
-  <li><b>Free clues</b> unlock as you guess, like 20 Questions, the same for everyone: what sort of thing it is after 2 guesses, what kind after 5, its length after 8, the first letter after 11, the dictionary definition after 15, then one more letter every 3 guesses.</li>
+  <li><b>Free clues</b> (switch them off on the Warmer home screen for a harder game) unlock as you guess, like 20 Questions, the same for everyone: what sort of thing it is after 2 guesses, what kind after 5, its length after 8, the first letter after 11, the dictionary definition after 15, then one more letter every 3 guesses.</li>
   <li><b>Far scores are noisy.</b> If everything is blue, jump to a totally different topic instead of fine-tuning.</li>
   <li><b>Any form of the word counts:</b> if the secret is <i>mouse</i>, guessing <i>mice</i> wins too (plurals, -ing, -ed, -er…). Opposites and related things often score high; similar isn't the same as synonym.</li>
   <li><b>Hint</b> reveals the next clue right away (each hint counts as 5 guesses on the leaderboard). <b>Give up</b> shows the answer.</li>
@@ -133,6 +136,10 @@ async function showHub() {
           : `In progress: ${plural(st.guesses.length, "guess")} so far.`}</p>
         <button class="wm-cta" id="daily">${!played ? "Play today's word" : st.done ? "See today's result" : "Keep going"}</button>
         <p class="wm-next" id="next-in"></p>
+        <div class="wm-toggle">
+          <span><b>Clues</b><small id="clues-sub"></small></span>
+          <button type="button" role="switch" id="clues-toggle" aria-label="Clues"><i></i></button>
+        </div>
       </section>
       <dl class="wm-stats">
         <div><dt>Solved</dt><dd>${stats.won || 0}</dd></div>
@@ -154,6 +161,13 @@ async function showHub() {
       <p class="wm-foot"><button class="wm-link" id="rules">How to play</button><span id="yday"></span></p>
     </main>`;
   app.querySelector("#daily").onclick = () => startDaily();
+  const tg = app.querySelector("#clues-toggle");
+  const syncToggle = () => {
+    tg.setAttribute("aria-checked", String(cluesOn()));
+    app.querySelector("#clues-sub").textContent = cluesOn() ? "Free clues unlock as you guess" : "Off: only Hint reveals clues";
+  };
+  tg.onclick = () => { try { localStorage.setItem(CLUES_KEY, cluesOn() ? "off" : "on"); } catch {} syncToggle(); sfx.tap(); };
+  syncToggle();
   app.querySelector("#practice-easy").onclick = () => startPractice("easy");
   app.querySelector("#practice-hard").onclick = () => startPractice("hard");
   app.querySelector("#rules").onclick = () => modal(RULES);
@@ -201,7 +215,7 @@ async function renderBoard(date, el, rival = 0) {
     el.innerHTML = `<ol class="wm-board">${rows.slice(0, 16).map((r) => `
       <li class="${r.uid === f.user.uid ? "me" : ""} ${r.bot ? "bot" : ""}">
         <span class="rank">${r.bot ? "–" : ++place}</span>
-        <span class="who">${esc(r.name || "Someone")}${r.hints ? ` <small>+${r.hints} hint${r.hints > 1 ? "s" : ""}</small>` : ""}</span>
+        <span class="who">${esc(r.name || "Someone")}${r.noclues ? ` <small class="tag">no clues</small>` : ""}${r.hints ? ` <small>+${r.hints} hint${r.hints > 1 ? "s" : ""}</small>` : ""}</span>
         <b>${r.guesses}</b></li>`).join("")}</ol>
       <p class="muted small">Fewest guesses wins; each hint counts as 5.</p>`;
   } catch (e) {
@@ -217,6 +231,7 @@ async function submitScore(date, st) {
     const f = await firebase();
     await f.set(f.ref(f.db, `${boardPath(date)}/${f.user.uid}`), {
       name: name.slice(0, 20), guesses: st.guesses.length, hints: st.hints || 0, at: Date.now(),
+      ...(st.freeClues === false ? { noclues: true } : {}),
     });
     return true;
   } catch (e) { console.warn(e); return false; }
@@ -234,6 +249,8 @@ async function load(mode, name, key, extra = {}) {
     let st = loadJSON(key, null);
     // Word lists can be rebuilt; a saved game only counts if it was for this same secret.
     if (!st || st.name !== name || (st.sw ? st.sw !== sw : mode === "practice")) st = { name, guesses: [], hints: 0, done: null };
+    // freeClues: false until a free clue is shown. Older saves don't have it: treat those as having used clues.
+    if (!st.guesses.length && !st.done) st.freeClues = false;
     st.sw = sw;
     G = { mode, name, p, target, st, key, ...extra };
     if (st.done) showResult(); else renderGame();
@@ -280,15 +297,19 @@ function renderGame(last = null, msg = "", note = "") {
   const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[n - 1];
   const best = sorted[0];
   const h = st.hints || 0;
-  const t = tip(p, st.guesses, h);
-  const c = clues(p, n, h);
+  const free = cluesOn();
+  const c = clues(p, free ? n : 0, h);
+  const t = tip(p, st.guesses, h, free);
+  if (c.open > h && !st.freeClues) { st.freeClues = true; save(); }   // saw at least one free clue
   const $ = (q) => app.querySelector(q);
+  app.querySelector(".wm-play").classList.toggle("no-clues", !free);
   $("#wcard").innerHTML = card(lastG);
   $("#wcard").style.cssText = lastG ? `--h:${heatColor(heatT(lastG))}` : "";
   $("#wcard").classList.toggle("cold", !!lastG && heatT(lastG) < 0.5);
   $("#wcard").classList.toggle("empty", !lastG);
-  $("#wclue").innerHTML = clueRow(p, n, c);
-  $("#wdef").innerHTML = c.def ? `<b>Definition:</b> ${esc(c.def)}` : c.related ? `<b>Related word:</b> ${esc(c.related)}` : "";
+  $("#wclue").innerHTML = free ? clueRow(p, n, c) : "";
+  $("#wdef").innerHTML = !free && c.open ? `<b>Clues:</b> ${esc(clueSummary(p, c))}`
+    : c.def ? `<b>Definition:</b> ${esc(c.def)}` : c.related ? `<b>Related word:</b> ${esc(c.related)}` : "";
   const hintBtn = $("#hint");
   hintBtn.disabled = !c.next && c.open >= c.list.length;
   hintBtn.textContent = hintBtn.disabled ? "No more clues" : "Hint";
@@ -345,6 +366,13 @@ function clueRow(p, n, c) {
     <p title="${esc([c.cat, c.kindText].filter(Boolean).join(" · "))}">${what ? `<b>${esc(what)}</b>` : ""}${what && next ? " · " : ""}${next}</p>`;
 }
 
+/** Clues as one line, for when free clues are off and Hint revealed some. */
+function clueSummary(p, c) {
+  const W = p.word.toUpperCase();
+  return [c.cat, c.kindText, c.length ? `${c.length} letters` : "", c.letters ? `starts with ${W.slice(0, c.letters)}` : "",
+    c.def ? `“${c.def}”` : "", c.related ? `related to ${c.related}` : ""].filter(Boolean).join(" · ");
+}
+
 /** A guess as a pill, colored by heat. */
 function pill(g, isLast) {
   const t = heatT(g);
@@ -378,7 +406,7 @@ async function guess(raw) {
     G.st.guesses.push(g);
     if (g.found) return win();
     save();
-    if (clues(G.p, G.st.guesses.length, G.st.hints || 0).justUnlocked) sfx.score();
+    if (cluesOn() && clues(G.p, G.st.guesses.length, G.st.hints || 0).justUnlocked) sfx.score();
     if (g.rank >= 990) sfx.big();
     else if (g.rank) sfx.score();
     else sfx.tap();
@@ -392,7 +420,7 @@ async function guess(raw) {
 /** Hint: reveal the next clue now. Counts as 5 guesses on the daily leaderboard. */
 function useHint() {
   if (G.st.done) return;
-  const before = clues(G.p, G.st.guesses.length, G.st.hints || 0);
+  const before = clues(G.p, cluesOn() ? G.st.guesses.length : 0, G.st.hints || 0);
   if (before.open >= before.list.length) return;
   G.st.hints = (G.st.hints || 0) + 1;
   save();
@@ -457,7 +485,7 @@ function showResult() {
       <section class="wm-reveal ${won ? "won" : "gave"}">
         <p class="wm-kicker">${won ? (n <= 15 ? "Incredible" : n <= 40 ? "Nailed it" : "Got it") : "The word was"}</p>
         <h1 class="wm-secret">${esc(p.word)}</h1>
-        <p class="wm-sum">${won && st.guesses[n - 1]?.form ? `<span>You guessed <i>${esc(st.guesses[n - 1].word)}</i>, which counts.</span>` : ""}${won ? `${plural(n, "guess")}${st.hints ? `, ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `You gave up after ${plural(n, "guess")}`}${vsRival ? `<span class="${won && n < rival ? "beat" : ""}">${vsRival}</span>` : ""}</p>
+        <p class="wm-sum">${won && st.freeClues === false ? `<span class="beat">No free clues used</span>` : ""}${won && st.guesses[n - 1]?.form ? `<span>You guessed <i>${esc(st.guesses[n - 1].word)}</i>, which counts.</span>` : ""}${won ? `${plural(n, "guess")}${st.hints ? `, ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `You gave up after ${plural(n, "guess")}`}${vsRival ? `<span class="${won && n < rival ? "beat" : ""}">${vsRival}</span>` : ""}</p>
         ${journey(st.guesses)}
         <p class="wm-journey-cap">${firstHot ? `Into the hot zone on guess ${firstHot.n}` : "Never reached the hot zone"}</p>
       </section>
@@ -606,7 +634,7 @@ async function share() {
   const marks = Array.from({ length: k }, (_, j) => Math.round(((st.guesses.length - 1) * j) / Math.max(1, k - 1)))
     .map((i) => st.guesses.slice(0, i + 1).reduce((b, g) => (g.sim > b.sim ? g : b))).map(sq).join("");
   const r = G.p.rival.length;
-  const text = `Warmer #${G.no}: ${plural(st.guesses.length, "guess")}${st.hints ? ` (${st.hints} hint${st.hints > 1 ? "s" : ""})` : ""}${r ? `, Rival ${r}${st.guesses.length < r ? " 🏆" : ""}` : ""}\n${marks}`;
+  const text = `Warmer #${G.no}: ${plural(st.guesses.length, "guess")}${st.freeClues === false ? ", no clues" : ""}${st.hints ? ` (${st.hints} hint${st.hints > 1 ? "s" : ""})` : ""}${r ? `, Rival ${r}${st.guesses.length < r ? " 🏆" : ""}` : ""}\n${marks}`;
   const url = new URL("./", location.href).href;
   try {
     if (navigator.share) await navigator.share({ text, url });
