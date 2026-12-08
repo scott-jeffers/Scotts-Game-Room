@@ -84,7 +84,7 @@ const RULES = `<h2>How to play Back Room</h2>
   <li><b>Regulars</b> (up to 5) add chips, mult or <b style="color:var(--xmult)">× mult</b>. They score left to right, so multipliers go on the right. New ones sit in the best spot for you.</li>
   <li>Hands level up in <b>families</b>: Pairs (Pair, Two Pair), Three of a Kind+ (Three of a Kind, Full House, Four and Five of a Kind), Straights, Flushes. After each round the house lets you level one. At levels 3, 5, 8 and 12 a family earns <b>mastery</b>: ×1.5, ×2, ×3, ×4.</li>
   <li>Spend money in the shop on regulars, Tips, Tricks, card packs and <b>House Perks</b> (permanent upgrades). You earn $1 interest for every $5 you keep (up to $5).</li>
-  <li>The <b>Card Table</b> in every shop gives you one free change to your deck: cut a card, dye 2 cards a new suit, nudge a rank up or down, or add a plain card. More changes cost a little.</li>
+  <li>The <b>Card Table</b> in every shop gives you one free change to your deck: cut a card, dye 2 cards a new suit, nudge a rank up or down, or add a plain card. Each extra change costs $1.</li>
   <li>Tricks work in a round on cards in your hand, or in the shop on 8 cards dealt from your deck.</li>
   <li><b>Stone</b> cards match each other: two Stones are a Pair. <b>Gold</b> cards pay $1 every time you play a hand while they stay in your hand.</li>
   <li><b>High Roller</b> rounds (3, 6 and 8) add a twist, shown before you play.</li>

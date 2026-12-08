@@ -75,14 +75,14 @@ t("characters in order: +mult before xMult beats after", () => {
 });
 t("suit characters, face characters", () => {
   const { run, ids } = runWith("2H 7H 9H JH KH", ["florist", "society"]);
-  // flush 35+2+7+9+10+10 = 73 chips; mult 4 → each heart +3, J and K x1.5
-  // 4+3=7, +3=10, +3=13, +3=16 then x1.5=24, +3=27 then x1.5=40.5
-  assert.equal(L.scorePlay(run, ids).total, Math.floor(73 * 40.5));
+  // flush 40+2+7+9+10+10 = 78 chips; mult 5 → each heart +4, J and K x1.5
+  // 5+4=9, +4=13, +4=17, +4=21 then x1.5=31.5, +4=35.5 then x1.5=53.25
+  assert.equal(L.scorePlay(run, ids).total, Math.floor(78 * 53.25));
 });
-t("bottom dealer retriggers 2-5", () => {
+t("bottom dealer retriggers 2-6 with +5 mult each", () => {
   const { run, ids } = runWith("3S 3H", ["bottom"]);
-  // pair 10 + (3+3)*2 = 22 chips, mult 2
-  assert.equal(L.scorePlay(run, ids).total, 44);
+  // pair 10 + (3+3)*2 = 22 chips; mult 2 + 5 x 4 triggers = 22
+  assert.equal(L.scorePlay(run, ids).total, 22 * 22);
 });
 t("steel in hand", () => {
   const { run, ids } = runWith("AS AH 5D*steel");
@@ -201,7 +201,7 @@ t("families: Pair and Two Pair level together; Straight Flush uses both", () => 
   assert.equal(L.handValues(run, "twopair").mult, 2 + 2);
   L.levelUp(run, "straights"); L.levelUp(run, "flushes");
   const sf = L.handValues(run, "sflush");
-  assert.equal(sf.chips, 100 + 30 + 20);
+  assert.equal(sf.chips, 100 + 30 + 25);
 });
 t("mastery multiplies from level 3", () => {
   const { run, ids } = runWith("AS AH");
@@ -313,10 +313,10 @@ t("card table: first change free, then it costs", () => {
   assert.equal(L.tableCost(run), 0);
   assert.ok(!L.tableAction(run, "cut", { ids: [id] }).error);
   assert.equal(run.deck.length, n - 1); assert.equal(run.money, 10); assert.equal(run.stats.removed, 1);
-  assert.equal(L.tableCost(run), 2);
+  assert.equal(L.tableCost(run), 1);
   const d = run.deck[0];
   assert.ok(!L.tableAction(run, "dye", { ids: [d], suit: "H" }).error);
-  assert.equal(run.cards[d].s, "H"); assert.equal(run.money, 8);
+  assert.equal(run.cards[d].s, "H"); assert.equal(run.money, 9);
   const k = run.deck.find((x) => run.cards[x].r === 7);
   L.tableAction(run, "nudge", { ids: [k], dir: 1 }); assert.equal(run.cards[k].r, 8);
   const a = L.tableAction(run, "add", { r: 14, s: "S" }); assert.ok(run.deck.includes(a.added));
