@@ -20,7 +20,7 @@ const RULES = `<h2>How to play Warmer</h2>
   <li>Every guess is colored by how close it is, from ice blue (far) to ember red (very close). Your guesses line up closest first.</li>
   <li><b>Free clues</b> unlock as you guess, like 20 Questions, the same for everyone: what sort of thing it is after 2 guesses, what kind after 5, its length after 8, the first letter after 11, the dictionary definition after 15, then one more letter every 3 guesses.</li>
   <li><b>Far scores are noisy.</b> If everything is blue, jump to a totally different topic instead of fine-tuning.</li>
-  <li>Opposites, related things and other forms of the word (plurals, -ing) often score high. Similar isn't the same as synonym.</li>
+  <li><b>Any form of the word counts:</b> if the secret is <i>mouse</i>, guessing <i>mice</i> wins too (plurals, -ing, -ed, -er…). Opposites and related things often score high; similar isn't the same as synonym.</li>
   <li><b>Hint</b> reveals the next clue right away (each hint counts as 5 guesses on the leaderboard). <b>Give up</b> shows the answer.</li>
   <li><b>The Rival</b> is a computer player at about the pace of a good human. Beat it. After a game, watch <b>the Coach</b>, the computer at its best, solve the word and explain every guess.</li>
   <li><b>Daily</b> is an everyday thing, the same for everyone. <b>Practice</b> as much as you like: Easy (everyday things) or Hard (any word).</li>
@@ -457,7 +457,7 @@ function showResult() {
       <section class="wm-reveal ${won ? "won" : "gave"}">
         <p class="wm-kicker">${won ? (n <= 15 ? "Incredible" : n <= 40 ? "Nailed it" : "Got it") : "The word was"}</p>
         <h1 class="wm-secret">${esc(p.word)}</h1>
-        <p class="wm-sum">${won ? `${plural(n, "guess")}${st.hints ? `, ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `You gave up after ${plural(n, "guess")}`}${vsRival ? `<span class="${won && n < rival ? "beat" : ""}">${vsRival}</span>` : ""}</p>
+        <p class="wm-sum">${won && st.guesses[n - 1]?.form ? `<span>You guessed <i>${esc(st.guesses[n - 1].word)}</i>, which counts.</span>` : ""}${won ? `${plural(n, "guess")}${st.hints ? `, ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `You gave up after ${plural(n, "guess")}`}${vsRival ? `<span class="${won && n < rival ? "beat" : ""}">${vsRival}</span>` : ""}</p>
         ${journey(st.guesses)}
         <p class="wm-journey-cap">${firstHot ? `Into the hot zone on guess ${firstHot.n}` : "Never reached the hot zone"}</p>
       </section>
@@ -473,7 +473,7 @@ function showResult() {
       ${daily ? `<section class="wm-boardwrap"><h2>Today's leaderboard</h2><div id="board"><p class="muted small">Loading…</p></div></section>` : ""}
       <section class="wm-nearwrap">
         <h2>Closest words to <i>${esc(p.word)}</i></h2>
-        <p class="wm-near">${p.top.slice(1, 21).map((w, i) => `<span style="--h:${heatColor(0.99 - i * 0.01)}">${esc(w)}</span>`).join("")}</p>
+        <p class="wm-near">${p.top.slice(1).filter((w) => !p.forms.has(w)).slice(0, 20).map((w, i) => `<span style="--h:${heatColor(0.99 - i * 0.01)}">${esc(w)}</span>`).join("")}</p>
       </section>
       <details class="wm-yours"><summary>Your ${plural(n, "guess")}</summary>
         <div class="wm-list">${[...st.guesses].sort(byCloseness).map((g) => row(g, false)).join("")}</div>
@@ -564,7 +564,6 @@ function watch(which = "bot") {
     const skips = story.filter((s) => s.skipped);
     const firstHot = story.find((s) => isHot(G.p, s.g));
     const reprobes = story.filter((s) => s.kind === "r");
-    const fams = story.filter((s) => s.family);
     const you = G.st.done === "won" ? G.st.guesses.length : null;
     const lessons = [
       `<b>Start wide.</b> It tried ${probes} very different topics before committing to <b>${esc(firstLead?.think.match(/\*\*(.+?)\*\*/)?.[1] || "")}</b>. One number means little until you can compare it.`,
@@ -573,7 +572,6 @@ function watch(which = "bot") {
         : `<b>Cold words are clues too.</b> When a guess came back colder, it stopped exploring in that direction.`,
       reprobes.length ? `<b>Stuck? Change topic.</b> When it circled far from the secret for a while, it tried something new (<b>${esc(reprobes[0].g.word)}</b>) instead of fine-tuning low scores.` : "",
       firstHot && firstHot.g.n > 3 ? `<b>Zero in with position.</b> It reached the hot zone on guess ${firstHot.g.n}. After that, every guess aimed to beat its best position.` : "",
-      fams.length ? `<b>Hot words come in families.</b> Once it was very close, it tried other forms of its best word (like <b>${esc(fams[0].g.word)}</b>).` : "",
     ];
     app.querySelector(".wm-think").outerHTML = `<section class="wm-summary">
       <h2>The ${who} found <i>${esc(G.p.word)}</i> in ${story.length}</h2>

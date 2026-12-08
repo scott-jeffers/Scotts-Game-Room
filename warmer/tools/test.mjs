@@ -13,6 +13,8 @@ assert.equal(dayNumber(meta.start, meta.start), 0);
 assert.equal(dayNumber("2026-12-07", "2027-01-06"), 30);
 assert.equal(clean("  Ocean! "), "ocean");
 assert.equal((await L.puzzle("d0")).word, "session", "day 1 (already played) must never change");
+assert.equal((await L.puzzle("d1")).word, "mouse", "day 2 (already played) must never change");
+assert.ok((await L.puzzle("d1")).forms.has("mice"), "mice counts for mouse");
 assert.equal(fmtPos(1234), "#1,234"); assert.equal(fmtPos(23456), "#23k");
 assert.ok(sameFamily("vocal", "vocals") && sameFamily("pumping", "pump") && !sameFamily("cat", "category") && !sameFamily("tree", "water"));
 
@@ -82,11 +84,21 @@ for (const name of ["d0", "d1", "d2", "d5", `d${meta.daily - 1}`, "e0", "e3", `e
     for (const x of st) assert.ok(!/undefined|NaN|null/.test(x.think + x.result), x.think);
   }
   rivals.push(p.rival.length); coaches.push(p.bot.length);
+  // other forms of the secret count as finding it; the robots stop at their first form
+  for (const f of p.forms) {
+    const g = score(p, f, await L.vector(f), tv);
+    assert.ok(g && g.found && g.form && posOf(p, g) === 0 && g.word === f, `form ${f} wins`);
+  }
+  for (const which of ["bot", "rival"]) {
+    const st = botStory(p, which);
+    assert.equal(st.filter((x) => x.g.found).length, 1, "exactly one winning step");
+    assert.ok(st.at(-1).g.word === p.word || p.forms.has(st.at(-1).g.word));
+  }
   // the computer's solve
   const story = botStory(p);
   assert.ok(story.length > 0 && story.length <= 70 || name === "d0", "has a sensible solve");
   assert.ok(p.rival.length >= 1, "has a rival solve");
-  assert.ok(story.at(-1).g.found && story.at(-1).g.word === p.word, "solve ends on the secret");
+  assert.ok(story.at(-1).g.found && (story.at(-1).g.word === p.word || p.forms.has(story.at(-1).g.word)), "solve ends on the secret or a form of it");
   assert.equal(new Set(story.map((x) => x.g.word)).size, story.length, "no repeated guesses");
   for (const x of story) assert.ok(x.think && x.result && !/undefined|NaN|null/.test(x.think + x.result), x.think);
   console.log(name.padEnd(5), p.word.padEnd(11), `coach ${story.length}`.padEnd(9), `rival ${p.rival.length}`.padEnd(9), "|", p.human.cat, "·", p.human.kind || "-", "·", p.human.def.slice(0, 50));

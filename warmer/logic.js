@@ -47,9 +47,13 @@ export function parsePuzzle(j) {
   const index = new Map(top.map((w, i) => [w, i]));
   const q = (j.q || []).map(([m, s]) => [m, s / 100]);
   const human = j.h || null;
+  const word = [...j.w].reverse().join("");
+  // Other forms of the secret (plurals, -ing, -er, mice for mouse) count as finding it.
+  const forms = new Set(j.f || []);
+  const cut = (steps) => { const i = (steps || []).findIndex(([x]) => x === word || forms.has(x)); return i < 0 ? steps || [] : steps.slice(0, i + 1); };
   return {
-    word: [...j.w].reverse().join(""), top, sims: j.s.map((x) => x / 100), index, q,
-    total: q.length ? q[q.length - 1][0] + 1 : 0, bot: j.bot || [], rival: j.rival || [], type: j.t || "",
+    word, forms, top, sims: j.s.map((x) => x / 100), index, q,
+    total: q.length ? q[q.length - 1][0] + 1 : 0, bot: cut(j.bot), rival: cut(j.rival), type: j.t || "",
     common: j.c ? [...j.c].map((x) => x === "1") : top.map(() => true), human,
   };
 }
@@ -59,6 +63,7 @@ export function parsePuzzle(j) {
  * Returns { word, sim (x100, 2 dp), rank (1..1000 or 0), found } or null if not a known word.
  */
 export function score(p, word, vec, target) {
+  if (p.forms?.has(word)) return { word, sim: 100, rank: TOP, found: true, form: true };
   const i = p.index.get(word);
   if (i !== undefined) return { word, sim: p.sims[i], rank: TOP - i, found: i === 0 };
   if (!vec) return null;
@@ -150,7 +155,7 @@ export function tip(p, guesses, hints = 0) {
   const pos = posOf(p, best) ?? (best.rank ? TOP - best.rank : TOP * 5);
   const n = guesses.length;
   if (best.found) return "";
-  if (pos <= 10) return `So close! Try other forms of **${best.word}** (plural, -ing, -er), opposites, and words that go with it.`;
+  if (pos <= 10) return `So close! **${best.word}** is one of the very nearest words. Think of things that go with it, or its opposite.`;
   if (pos < HOT) return `**${best.word}** is in the hot zone. Every guess now should aim to beat ${fmtPos(pos)}: words close in meaning to your best ones.`;
   if (n < 3) return `Try a few very different words first: an object, a feeling, an action, a place. Then see which is warmest.`;
   if (pos > 5000) return `Everything's still far away (best ${fmtPos(pos)}). Small score differences mean little down here, so try a totally different topic.`;
@@ -258,7 +263,8 @@ export function botStory(p, which = "bot") {
   steps.forEach(([w, s, r, r1, r2, sk, cw], i) => {
     const sim = s / 100;
     const ix = p.index.get(w);
-    const g = { word: w, sim, rank: ix === undefined ? 0 : TOP - ix, found: ix === 0, n: i + 1 };
+    const found = ix === 0 || !!p.forms?.has(w);
+    const g = { word: w, sim: found ? 100 : sim, rank: found ? TOP : ix === undefined ? 0 : TOP - ix, found, n: i + 1 };
     let think, family = false;
     if (r === "p") {
       think = i === 0
@@ -273,7 +279,7 @@ export function botStory(p, which = "bot") {
       if (out.length && out[out.length - 1].kind === "p") {
         think = `**${r1}** scored best of my opening guesses (${at(b1)}). I'll follow it: what means something close to **${r1}**? Try **${w}**.`;
       } else if (family) {
-        think = `**${r1}** is very close, and hot words come in families, so try another form of it: **${w}**.`;
+        think = `**${r1}** is very close. Try a word right next to it: **${w}**.`;
       } else if (r === "n") {
         think = key === lastKey ? `**${r1}** is still my best. Another word near it: **${w}**.`
           : `New best is **${r1}** (${at(b1)}). Look around that word: **${w}**.`;
@@ -286,7 +292,7 @@ export function botStory(p, which = "bot") {
     }
     const pos = posOf(p, g);
     let result;
-    if (g.found) result = `🎯 Got it! The word is **${w}**.`;
+    if (g.found) result = w === p.word ? `🎯 Got it! The word is **${w}**.` : `🎯 Got it! **${w}** counts: the word is **${p.word}**.`;
     else if (isHot(p, g) && !hot) result = `🔥 Into the hot zone at ${fmtPos(pos)}! Now every step closer counts.`;
     else if (!best) result = `First clue: ${at(g)}. On its own that means little. I need something to compare it with.`;
     else if (r === "p" || r === "r") result = sim > best.sim ? `⬆️ Warmest topic so far (${pos === null ? fx(sim) : fmtPos(pos)}).` : `Not this topic either. **${best.word}** is still warmer.`;

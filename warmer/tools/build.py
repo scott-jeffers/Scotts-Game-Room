@@ -12,6 +12,7 @@ Writes (all static, no build step for the site):
                           "q": similarity at fixed positions (to place any guess among all words),
                           "c": 1 per top word that is an everyday word (hints prefer these),
                           "t": part of speech (n/v/a, for clues), "h": human clues (category, kind, definition),
+                          "f": other forms that also count as a win (plurals, -ing, -er…),
                           "bot": the Coach's solve, step by step (see bot_solve); "rival": the Rival's
   warmer/data/meta.json   counts + start date
 Guessable words = word2vec ∩ Word Shake's SCOWL dictionary (lowercase, letters only).
@@ -192,6 +193,56 @@ def human_clues(w, pos):
     out["def"] = d[:1].upper() + d[1:]
     return out
 
+_IRREG = None
+def _irregular():
+    """base word -> its irregular forms, from WordNet's exception lists (mouse: mice, foot: feet, run: ran)."""
+    global _IRREG
+    if _IRREG is None:
+        from nltk.corpus import wordnet as wn
+        wn.ensure_loaded()
+        _IRREG = {}
+        for p in ("n", "v"):
+            for form, bases in wn._exception_map[p].items():
+                for b in bases: _IRREG.setdefault(b, set()).add(form)
+    return _IRREG
+
+def forms_of(w, index):
+    """Guessable words that are just another form of w and count as finding it: plurals and irregular forms
+    (mice, feet), -s/-es/-ies, -ed/-d/-ied, -ing (dropped e, doubled consonant), and -er/-ers only when the
+    dictionary ties the -er word back to w (teacher, player; never caper for cap). Follows English spelling
+    (cap: caps, capped, capping; never capes or caped, which belong to cape), and rejects a word that is
+    really another dictionary word (news is not a form of new)."""
+    from nltk.corpus import wordnet as wn
+    V = "aeiou"
+    syllables = len(re.findall(r"[aeiouy]+", w))
+    cvc = len(w) >= 3 and w[-1] not in V + "wxy" and w[-2] in V and w[-3] not in V
+    short = cvc and syllables == 1          # hat, cap, tip: double the last letter (hatting, capped), never hating
+    plain = {w + "s"} | (set() if short else {w + "ing", w + "ings"})
+    if w.endswith(("s", "x", "z", "ch", "sh", "o")): plain.add(w + "es")
+    if w.endswith("e"): plain |= {w + "d", w[:-1] + "ing", w[:-1] + "ings"}
+    elif not short: plain.add(w + "ed")
+    if w.endswith("y") and w[-2:-1] not in V: plain |= {w[:-1] + "ies", w[:-1] + "ied"}
+    agent = {w + "er", w + "ers"} if not w.endswith("e") else {w + "r", w + "rs"}
+    if short:
+        plain |= {w + w[-1] + "ing", w + w[-1] + "ed"}; agent = {w + w[-1] + "er", w + w[-1] + "ers"}
+    if w.endswith("y") and w[-2:-1] not in V: agent |= {w[:-1] + "ier", w[:-1] + "iers"}
+    irregular = _irregular().get(w, set())
+    def belongs(x):
+        """x is unknown to the dictionary, or one of its possible base words is w."""
+        known = [b for p in "nva" for b in wn._morphy(x, p)]
+        return not known or w in known
+    out = {x for x in irregular if x in index}
+    out |= {x for x in plain if x in index and x != w and belongs(x)}
+    stem = w[:-1] if w.endswith("e") else w
+    pat = re.compile(r"\b" + re.escape(stem) + r"(s|es|ed|d|ing|e)?\b")
+    for x in agent:
+        if x not in index: continue
+        one = x[:-1] if x.endswith("s") else x
+        if w in wn._morphy(one, "a"): out.add(x); continue                  # comparative: cooler for cool
+        syn = best_synset(one, "n")
+        if syn and pat.search(syn.definition()): out.add(x)                  # teacher: "…whose occupation is teaching"
+    return sorted(out)
+
 def shard(w):
     h = 2166136261
     for c in w.encode():
@@ -301,6 +352,7 @@ def make_puzzle(w, ctx, check=True):
             # similarity at fixed positions, so the game can place any guess: "#2,300 of 54,182"
             "q": [[m, int(round(float(srt[m]) * 10000))] for m in ctx["marks"]] + [[len(vocab) - 1, int(round(float(srt[-1]) * 10000))]],
             "c": "".join("1" if ctx["common"][i] else "0" for i in order[:TOP]),   # everyday words (hints, clues)
+            "f": forms_of(w, ctx["index"]),   # other forms of the word that also count as finding it
             "bot": coach, "rival": rival}
 
 def main(binpath):
