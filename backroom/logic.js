@@ -48,12 +48,12 @@ export const cardChips = (r) => (r === 14 ? 11 : r >= 11 ? 10 : r);
 export const isFace = (c) => !c.stone && c.r >= 11 && c.r <= 13;
 
 export const UPGRADES = {
-  gold:  { name: "Gold",  desc: "+$3 if held in hand when the round ends." },
+  gold:  { name: "Gold",  desc: "+$1 every time you play a hand while it stays in your hand, and +$3 if it's in your hand when the round ends." },
   glass: { name: "Glass", desc: "x2 mult when scored. 1 in 4 chance to shatter." },
   steel: { name: "Steel", desc: "x1.5 mult while held in hand." },
   lucky: { name: "Lucky", desc: "1 in 5 chance of +20 mult when scored." },
   wild:  { name: "Wild",  desc: "Counts as every suit." },
-  stone: { name: "Stone", desc: "+50 chips. No rank or suit; always scores." },
+  stone: { name: "Stone", desc: "+50 chips. No rank or suit, but Stones match each other (two Stones are a Pair). Always scores." },
 };
 
 function baseDeck(deck = "classic") {
@@ -155,11 +155,13 @@ export function evaluate(cards, opts = {}) {
   const real = cards.filter((c) => !c.stone);
   const ids = (arr) => arr.map((c) => c.id);
   const withStones = (arr) => [...new Set([...ids(arr), ...ids(stones)])];
-  if (!real.length) return { type: "high", scoring: ids(stones) };
-
+  // Stones have no rank or suit, but they match each other: two Stones are a Pair,
+  // three are Three of a Kind, and so on. They rank below a 2 when breaking ties.
   const groups = new Map();
   for (const c of real) { if (!groups.has(c.r)) groups.set(c.r, []); groups.get(c.r).push(c); }
-  const gs = [...groups.values()].sort((a, b) => b.length - a.length || b[0].r - a[0].r);
+  if (stones.length) groups.set(0, stones);
+  const gr = (g) => (g[0].stone ? 0 : g[0].r);
+  const gs = [...groups.values()].sort((a, b) => b.length - a.length || gr(b) - gr(a));
   const flush = real.length >= need ? findFlush(real, need) : null;
   const straight = real.length >= need ? findStraight(real, need) : null;
   let sflush = null;
@@ -177,12 +179,14 @@ export function evaluate(cards, opts = {}) {
   if (gs[0].length === 3) return { type: "trips", scoring: withStones(gs[0]) };
   if (gs[0].length === 2 && gs[1] && gs[1].length === 2) return { type: "twopair", scoring: withStones([...gs[0], ...gs[1]]) };
   if (gs[0].length === 2) return { type: "pair", scoring: withStones(gs[0]) };
+  if (!real.length) return { type: "high", scoring: ids(stones) };
   const top = real.slice().sort((a, b) => b.r - a.r)[0];
   return { type: "high", scoring: withStones([top]) };
 }
+/** True when any two played cards match: same rank, or two Stones. */
 const hasPair = (cards) => {
   const seen = new Set();
-  for (const c of cards) { if (c.stone) continue; if (seen.has(c.r)) return true; seen.add(c.r); }
+  for (const c of cards) { const k = c.stone ? "stone" : c.r; if (seen.has(k)) return true; seen.add(k); }
   return false;
 };
 
@@ -222,11 +226,11 @@ export const CHARACTERS = {
   heiress:   { name: "The Heiress", rarity: "R", price: 9, arch: "Flush", desc: "x3 mult on a Flush.",
     after: (x) => { if (x.contains("flush")) x.xmult(3); } },
   // ---- Sets
-  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Matching ranks", desc: "+8 mult if the hand contains a pair.",
+  twins:     { name: "Twins", rarity: "C", price: 4, arch: "Matching ranks", desc: "+8 mult if your hand has a pair in it. Two Pair, Three of a Kind, Full House and two Stones all count.",
     after: (x) => { if (x.pair) x.mult(8); } },
   landlord:  { name: "The Landlord", rarity: "C", price: 5, arch: "Matching ranks", desc: "+80 chips on Three of a Kind, Full House, or Four or Five of a Kind.",
     after: (x) => { if (["trips", "full", "quads", "five"].includes(x.type)) x.chips(80); } },
-  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Matching ranks", desc: "x1.5 mult if the hand contains a pair.",
+  pitboss:   { name: "Pit Boss", rarity: "U", price: 6, arch: "Matching ranks", desc: "x1.5 mult if your hand has a pair in it. Two Pair, Three of a Kind, Full House and two Stones all count.",
     after: (x) => { if (x.pair) x.xmult(1.5); } },
   bookie:    { name: "The Bookie", rarity: "U", price: 6, arch: "Matching ranks", desc: "x2 mult on Two Pair or Full House.",
     after: (x) => { if (x.type === "twopair" || x.type === "full") x.xmult(2); } },
@@ -266,9 +270,9 @@ export const CHARACTERS = {
     stat: (ch, run) => `x${(1 + 0.1 * Math.floor(Math.max(0, run.money) / 5)).toFixed(1)}`,
     after: (x) => { const n = Math.floor(Math.max(0, x.run.money) / 5); if (n) x.xmult(1 + 0.1 * n); } },
   // ---- Scaling
-  hotstreak: { name: "Hot Streak", rarity: "U", price: 6, arch: "Scaling", desc: "Gains +3 mult each time you repeat your last hand type. Resets otherwise.",
+  hotstreak: { name: "Hot Streak", rarity: "U", price: 6, arch: "Scaling", desc: "Gains +3 mult each time you play the same kind of hand again (Pair and Two Pair are the same kind). Resets otherwise.",
     stat: (ch) => `+${(ch.st && ch.st.m) || 0} mult`,
-    onPlay: (run, ch, type) => { ch.st = ch.st || {}; ch.st.m = ch.st.last === type ? (ch.st.m || 0) + 3 : 0; ch.st.last = type; },
+    onPlay: (run, ch, type) => { ch.st = ch.st || {}; const f = familyOf(type); ch.st.m = ch.st.last === f || ch.st.last === type ? (ch.st.m || 0) + 3 : 0; ch.st.last = f; },
     after: (x, ch) => { const m = (ch.st && ch.st.m) || 0; if (m) x.mult(m); } },
   collector: { name: "The Collector", rarity: "U", price: 6, arch: "Scaling", desc: "+2 mult for every level your hands have gained this run.",
     stat: (ch, run) => `+${2 * totalLevels(run)} mult`,
@@ -285,8 +289,12 @@ export const CHARACTERS = {
     stat: (ch, run) => `+${25 * (run.stats.removed || 0)} chips`,
     after: (x) => { const n = x.run.stats.removed || 0; if (n) x.chips(25 * n); } },
   glasscutter: { name: "Glass Cutter", rarity: "U", price: 6, arch: "Enhancements", desc: "Glass cards never shatter and give x2.5 instead of x2." },
+  mason:     { name: "The Mason", rarity: "U", price: 6, arch: "Stones", desc: "+4 mult for each Stone card in your deck.",
+    stat: (ch, run) => `+${4 * stonesIn(run)} mult`,
+    after: (x) => { const n = stonesIn(x.run); if (n) x.mult(4 * n); } },
   bottom:    { name: "Bottom Dealer", rarity: "R", price: 8, arch: "Low cards", desc: "Scored 2s to 5s trigger twice." },
 };
+const stonesIn = (run) => run.deck.filter((id) => run.cards[id] && run.cards[id].stone).length;
 const totalLevels = (run) => Object.values(run.levels || {}).reduce((s, v) => s + (v - 1), 0);
 /** Editions make a Character better on top of its own effect. */
 export const EDITIONS = {
@@ -318,11 +326,14 @@ const TRICKS = {
   lucky:    { name: "Horseshoe",  desc: "Make up to 2 selected cards Lucky.", max: 2, upg: "lucky" },
   wild:     { name: "Joker Ink",  desc: "Make 1 selected card Wild.", max: 1, min: 1, upg: "wild" },
   stone:    { name: "Quarry",     desc: "Make 1 selected card Stone.", max: 1, min: 1, upg: "stone" },
+  demote:   { name: "Demotion",   desc: "Lower up to 2 selected cards by one rank.", max: 2 },
+  mirror:   { name: "Mirror",     desc: "Pick 2 cards: the first becomes an exact copy of the second.", max: 2, min: 2 },
+  pawn:     { name: "Pawn Shop",  desc: "Destroy 1 selected card for $4 ($8 if it has an upgrade).", max: 1, min: 1 },
 };
 for (const [k, t] of Object.entries(TRICKS)) ITEMS[`trick:${k}`] = { kind: "trick", trick: k, price: 3, min: 1, ...t };
 
 // ------------------------------------------------------------------ rounds
-export const STANDARD_TARGETS = [300, 800, 2000, 4500, 9000, 18000, 34000, 65000];
+export const STANDARD_TARGETS = [300, 800, 2000, 4500, 9000, 16000, 32000, 65000];
 export const QUICK_TARGETS = [300, 1000, 3000, 8000, 20000];
 export const BASE_PAYOUT = [4, 5, 6, 5, 6, 7, 7, 8];
 export const TWISTS = {
@@ -574,13 +585,17 @@ export function play(run, ids) {
     run.stats.best = { score: res.total, type: res.type, round: run.round, cards: ids.slice() };
   run.chars.forEach((ch) => { const d = CHARACTERS[ch.id]; if (d && d.onPlay) d.onPlay(run, ch, res.type); });
   for (const id of res.broken) removeCard(run, id, false);
+  // Gold cards pay $1 for every hand played while they stay in your hand.
+  const gold = R.held.filter((id) => !ids.includes(id) && run.cards[id] && run.cards[id].upg === "gold");
+  run.money += gold.length;
+  R.goldEarned = (R.goldEarned || 0) + gold.length;
   R.held = R.held.filter((id) => !ids.includes(id));
   R.log.push({ a: "play", ids: ids.slice(), score: res.total, type: res.type });
   drawUp(run);
   const cleared = R.score >= R.target;
   if (cleared) endRound(run);
   else if (R.playsUsed >= R.plays || (!R.held.length && !R.pile.length)) failRound(run);
-  return { ...res, cleared, failed: run.phase === "over" || run.phase === "failed" };
+  return { ...res, gold, cleared, failed: run.phase === "over" || run.phase === "failed" };
 }
 
 export function discard(run, ids) {
@@ -618,7 +633,8 @@ export function payoutFor(run) {
   const unused = R.plays - R.playsUsed;
   if (unused > 0) lines.push({ label: `${unused} unused hand${unused > 1 ? "s" : ""}`, amt: unused });
   const gold = R.held.filter((id) => run.cards[id] && run.cards[id].upg === "gold").length;
-  if (gold) lines.push({ label: `${gold} Gold card${gold > 1 ? "s" : ""} held`, amt: 3 * gold });
+  if (R.goldEarned) lines.push({ label: "Gold paid during play", amt: 0, paid: R.goldEarned });
+  if (gold) lines.push({ label: `${gold} Gold card${gold > 1 ? "s" : ""} in hand at the end`, amt: 3 * gold });
   const cap = 5 + (hasPerk(run, "vault") ? 5 : 0) + (run.deckId === "gold" ? 5 : 0);
   const interest = Math.min(cap, Math.floor(Math.max(0, run.money) / 5));
   if (interest) lines.push({ label: `Interest (cap $${cap})`, amt: interest });
@@ -701,7 +717,7 @@ function pickWeighted(r, list) {
   return list[list.length - 1];
 }
 function rollOffer(run, r, taken) {
-  const kind = pickWeighted(r, [{ k: "char", w: 60 }, { k: "tip", w: 25 }, { k: "trick", w: 15 }]).k;
+  const kind = pickWeighted(r, [{ k: "char", w: 55 }, { k: "tip", w: 20 }, { k: "trick", w: 25 }]).k;
   if (kind === "char") {
     const rar = pickWeighted(r, Object.entries(RARITY).map(([k, v]) => ({ k, w: v.w }))).k;
     let pool = Object.keys(CHARACTERS).filter((id) => CHARACTERS[id].rarity === rar && !hasChar(run, id) && !taken.has(id));
@@ -719,15 +735,36 @@ function rollOffer(run, r, taken) {
   return { kind: "item", id, price: priceOf(run, ITEMS[id].price) };
 }
 const priceOf = (run, p) => Math.max(1, p - (hasPerk(run, "discount") ? 1 : 0));
+/** Card packs: 5 cards on a theme. Plain packs let you take 2; the Upgraded pack lets you take 1. */
+export const PACKS = {
+  suit:     { name: "Suit pack",     desc: (p) => `Five ${SUIT_NAME[p.suit]}. Take up to 2.`, price: 3, pick: 2, w: 30 },
+  run:      { name: "Run pack",      desc: () => "Five cards in a row, for straights. Take up to 2.", price: 3, pick: 2, w: 25 },
+  faces:    { name: "Court pack",    desc: () => "Jacks, Queens, Kings and Aces. Take up to 2.", price: 3, pick: 2, w: 15 },
+  upgraded: { name: "Upgraded pack", desc: () => "Five upgraded cards. Take 1.", price: 5, pick: 1, w: 30 },
+};
 function rollPack(run, r) {
-  const ups = ["gold", "glass", "steel", "lucky", "wild", "stone", null, null];
+  const theme = pickWeighted(r, Object.entries(PACKS).map(([k, v]) => ({ k, w: v.w }))).k;
+  const ups = ["gold", "glass", "steel", "lucky", "wild", "stone"];
+  const suit = SUITS[Math.floor(r() * 4)];
+  const lo = 2 + Math.floor(r() * 9);
   const cards = [];
-  for (let i = 0; i < 3; i++) {
-    const s = SUITS[Math.floor(r() * 4)], rank = 2 + Math.floor(r() * 13);
-    const upg = ups[Math.floor(r() * ups.length)];
+  for (let i = 0; i < 5; i++) {
+    let s = SUITS[Math.floor(r() * 4)], rank = 2 + Math.floor(r() * 13), upg = null;
+    if (theme === "suit") s = suit;
+    else if (theme === "run") rank = lo + i;
+    else if (theme === "faces") rank = 11 + Math.floor(r() * 4);
+    else upg = ups[Math.floor(r() * ups.length)];
     cards.push({ r: rank, s, upg, stone: upg === "stone" || undefined });
   }
-  return { price: priceOf(run, 4), cards, taken: false };
+  return { theme, suit: theme === "suit" ? suit : undefined, price: priceOf(run, PACKS[theme].price), pick: PACKS[theme].pick, got: [], cards, taken: false };
+}
+function rollTrickPack(run, r) {
+  const pool = shuffle(Object.keys(ITEMS).filter((k) => ITEMS[k].kind === "trick").sort(), r);
+  return { price: priceOf(run, 4), tricks: pool.slice(0, 3), taken: false };
+}
+/** Eight cards dealt from your deck so Tricks can be used between rounds. */
+function dealShopHand(run, n = 0) {
+  return shuffle(run.deck.slice().sort(), rng(run.seed, "shophand", run.round, n)).slice(0, 8);
 }
 function rollTipPack(run, r) {
   const fams = shuffle(FAMILY_ORDER.slice(), r).slice(0, 3);
@@ -748,6 +785,9 @@ function makeShop(run, rerolls = 0) {
     pack: keep ? run.shop.pack : rollPack(run, r),
     tippack: keep ? run.shop.tippack : rollTipPack(run, r),
     perk: keep ? run.shop.perk : rollPerk(run, rng(run.seed, "perk", run.round)),
+    trickpack: keep ? run.shop.trickpack : rollTrickPack(run, rng(run.seed, "trickpack", run.round)),
+    table: keep ? run.shop.table : { used: 0 },
+    hand: keep ? run.shop.hand : dealShopHand(run),
     rerolls, rerollCost: Math.max(1, 5 + rerolls - (hasPerk(run, "rerolls") ? 2 : 0)),
   };
 }
@@ -768,13 +808,17 @@ export function buy(run, idx) {
 export function buyPack(run, cardIdx) {
   const S = run.shop; if (!S || !S.pack) return { error: "No pack." };
   const P = S.pack;
+  P.got = P.got || [];
   if (P.taken) return { error: "Already opened." };
-  if (!run.sandbox && run.money < P.price) return { error: "Not enough money." };
   const c = P.cards[cardIdx]; if (!c) return { error: "Pick a card." };
-  if (!run.sandbox) run.money -= P.price;
-  addCard(run, c);
-  P.taken = true;
-  return {};
+  if (P.got.includes(cardIdx)) return { error: "Already taken." };
+  const first = !P.got.length;
+  if (first && !run.sandbox && run.money < P.price) return { error: "Not enough money." };
+  if (first && !run.sandbox) run.money -= P.price;
+  const id = addCard(run, c);
+  P.got.push(cardIdx);
+  if (P.got.length >= (P.pick || 1)) P.taken = true;
+  return { id, left: (P.pick || 1) - P.got.length };
 }
 function addCard(run, c) {
   run.stats.copies++;
@@ -783,6 +827,75 @@ function addCard(run, c) {
   run.deck.push(id);
   return id;
 }
+export function buyTrickPack(run, idx) {
+  const S = run.shop; if (!S || !S.trickpack) return { error: "No Trick pack." };
+  const P = S.trickpack;
+  if (P.taken) return { error: "Already opened." };
+  if (run.items.length >= MAX_ITEMS) return { error: "Item slots are full. Use one first." };
+  if (!run.sandbox && run.money < P.price) return { error: "Not enough money." };
+  const k = P.tricks[idx]; if (!k) return { error: "Pick a Trick." };
+  if (!run.sandbox) run.money -= P.price;
+  P.taken = true;
+  run.items.push(k);
+  return { item: k };
+}
+
+// ---- The Card Table: one free deck change every shop; more cost a little.
+export const TABLE = {
+  cut:   { name: "Cut",   desc: "Remove 1 card from your deck.", pick: 1 },
+  dye:   { name: "Dye",   desc: "Change up to 2 cards to a suit you choose.", pick: 2 },
+  nudge: { name: "Nudge", desc: "Move 1 card's rank up or down by one.", pick: 1 },
+  add:   { name: "Add",   desc: "Add a plain card of any rank and suit.", pick: 0 },
+};
+export const COPY_PRICE = 5, MIN_DECK = 20;
+/** What the next Card Table change costs: the first each shop is free. */
+export function tableCost(run) {
+  const S = run.shop; if (!S || !S.table) return 0;
+  return S.table.used ? priceOf(run, 1 + S.table.used) : 0;
+}
+export function copyCost(run) { return priceOf(run, COPY_PRICE); }
+/**
+ * act: cut | dye | nudge | add | copy.
+ * o: { ids, suit, dir: 1|-1, r, s }.
+ */
+export function tableAction(run, act, o = {}) {
+  const S = run.shop; if (!S || run.phase !== "shop") return { error: "The Card Table is in the shop." };
+  S.table = S.table || { used: 0 };
+  const ids = (o.ids || []).filter((id) => run.cards[id] && run.deck.includes(id));
+  const cost = act === "copy" ? copyCost(run) : tableCost(run);
+  if (!run.sandbox && run.money < cost) return { error: "Not enough money." };
+  const res = { act, ids: ids.slice() };
+  if (act === "cut") {
+    if (ids.length !== 1) return { error: "Pick 1 card." };
+    if (run.deck.length <= MIN_DECK) return { error: `Your deck can't go below ${MIN_DECK} cards.` };
+    removeCard(run, ids[0]);
+    S.hand = (S.hand || []).filter((id) => id !== ids[0]);
+  } else if (act === "dye") {
+    if (!ids.length || ids.length > 2) return { error: "Pick 1 or 2 cards." };
+    if (!SUITS.includes(o.suit)) return { error: "Pick a suit." };
+    if (ids.some((id) => run.cards[id].stone)) return { error: "Stones have no suit." };
+    ids.forEach((id) => { run.cards[id].s = o.suit; });
+  } else if (act === "nudge") {
+    if (ids.length !== 1) return { error: "Pick 1 card." };
+    const c = run.cards[ids[0]];
+    if (c.stone) return { error: "Stones have no rank." };
+    const to = c.r + (o.dir < 0 ? -1 : 1);
+    if (to < 2 || to > 14) return { error: o.dir < 0 ? "Twos can't go lower." : "Aces can't go higher." };
+    c.r = to;
+  } else if (act === "add") {
+    const r = Number(o.r);
+    if (!(r >= 2 && r <= 14) || !SUITS.includes(o.s)) return { error: "Pick a rank and suit." };
+    res.added = addCard(run, { r, s: o.s });
+  } else if (act === "copy") {
+    if (ids.length !== 1) return { error: "Pick 1 card." };
+    res.added = addCard(run, run.cards[ids[0]]);
+  } else return { error: "Unknown." };
+  if (!run.sandbox) run.money -= cost;
+  if (act !== "copy") S.table.used++;
+  res.cost = cost;
+  return res;
+}
+
 export function buyTipPack(run, idx) {
   const S = run.shop; if (!S || !S.tippack) return { error: "No Tip pack." };
   const P = S.tippack;
@@ -841,16 +954,26 @@ export function useItem(run, idx, ids = []) {
     run.items.splice(idx, 1);
     return levelUp(run, it.fam);
   }
-  if (run.phase !== "play") return { error: "Use Tricks during a round, on cards in your hand." };
+  const inShop = run.phase === "shop" && run.shop;
+  if (run.phase !== "play" && !inShop) return { error: "Use Tricks in a round or in the shop." };
+  const pool = inShop ? (run.shop.hand = (run.shop.hand || dealShopHand(run)).filter((id) => run.cards[id])) : run.rnd.held;
   const min = it.min || 1;
-  if (ids.length < min || ids.length > it.max) return { error: it.max === 1 ? "Select 1 card." : `Select 1 to ${it.max} cards.` };
-  if (!ids.every((id) => run.rnd.held.includes(id))) return { error: "Select cards in your hand." };
+  if (ids.length < min || ids.length > it.max) return { error: it.max === 1 ? "Select 1 card." : min === it.max ? `Select ${it.max} cards.` : `Select 1 to ${it.max} cards.` };
+  if (!ids.every((id) => pool.includes(id))) return { error: inShop ? "Select cards from the ones dealt." : "Select cards in your hand." };
   const res = { changed: ids.slice() };
   if (it.suit) ids.forEach((id) => { const c = run.cards[id]; if (!c.stone) c.s = it.suit; });
   else if (it.upg) ids.forEach((id) => { const c = run.cards[id]; c.upg = it.upg; c.stone = it.upg === "stone" || undefined; });
   else if (it.trick === "rankup") ids.forEach((id) => { const c = run.cards[id]; if (!c.stone && c.r < 14) c.r++; });
+  else if (it.trick === "demote") ids.forEach((id) => { const c = run.cards[id]; if (!c.stone && c.r > 2) c.r--; });
   else if (it.trick === "copy") { const c = run.cards[ids[0]]; res.added = addCard(run, c); }
-  else if (it.trick === "burn") { ids.forEach((id) => removeCard(run, id)); drawUp(run); res.removed = ids.slice(); }
+  else if (it.trick === "mirror") { const [a, b] = ids.map((id) => run.cards[id]); a.r = b.r; a.s = b.s; a.upg = b.upg; a.stone = b.stone; res.changed = [a.id]; }
+  else if (it.trick === "burn" || it.trick === "pawn") {
+    if (it.trick === "pawn") { res.money = run.cards[ids[0]].upg ? 8 : 4; run.money += res.money; }
+    ids.forEach((id) => removeCard(run, id));
+    if (inShop) run.shop.hand = run.shop.hand.filter((id) => !ids.includes(id));
+    else drawUp(run);
+    res.removed = ids.slice(); res.changed = [];
+  }
   run.items.splice(idx, 1);
   return res;
 }
@@ -897,7 +1020,7 @@ export function sortHeld(run, by) {
 // that multiply it after the cards (x): adders should sit to the left of multipliers.
 export const XMULT_AFTER = new Set(["pitboss", "nightowl", "purist", "counter", "lastcall", "duchess", "matchmaker", "heiress",
   "syndicate", "bookie", "godfather", "marathoner", "conductor", "climber", "royals", "courtier", "tycoon"]);
-export const ADDMULT_AFTER = new Set(["regular", "tailor", "twins", "shooter", "hotstreak", "banker", "collector"]);
+export const ADDMULT_AFTER = new Set(["regular", "tailor", "twins", "shooter", "hotstreak", "banker", "collector", "mason"]);
 /** "x" multiplies after the cards, "+" adds mult after the cards, "card" scores as cards are counted.
  *  A Gilded edition makes anyone a multiplier; Holo makes anyone an adder. Accepts an id or a seat. */
 export function charKind(ch) {
@@ -941,6 +1064,13 @@ function houseTipFamilyAll(run) {
 }
 /** Bring a saved run from an older version up to date. */
 export function migrate(run) {
+  if (run && run.shop) {
+    const S = run.shop, r = rng(run.seed, "migrate3", run.round);
+    S.table = S.table || { used: 0 };
+    S.hand = S.hand || dealShopHand(run);
+    if (!S.trickpack) S.trickpack = rollTrickPack(run, r);
+    if (S.pack && !S.pack.pick) { S.pack.pick = 1; S.pack.got = S.pack.taken ? [0] : []; }
+  }
   if (!run || run.v >= 2) return run;
   const old = run.levels || {};
   run.levels = {};
@@ -995,6 +1125,20 @@ export function botStep(run, arch = "sets", level = "medium") {
   }
   if (run.phase === "shop") {
     const S = run.shop, pref = ARCH_PREF[arch];
+    if (level !== "easy" && S.table && !S.table.used && !S.botTried) {
+      S.botTried = true;
+      const t = botTable(run, arch);
+      if (t && !tableAction(run, t.act, t).error) return { a: "table", act: t.act };
+    }
+    if (level !== "easy") {
+      for (let i = 0; i < run.items.length; i++) {
+        const k = run.items[i]; if (ITEMS[k].kind !== "trick") continue;
+        const ids = botTrickTargets(run, arch, k);
+        if (ids && !useItem(run, i, ids).error) return { a: "trick", id: k };
+      }
+    }
+    // In simulation, paid packs and Tricks lost to spending the same money on regulars,
+    // so the bot only takes the free Card Table change and uses Tricks it already holds.
     const want = houseTipFamilyAll(run) || ARCH_FAM[arch];
     if (S.perk && !S.perk.sold && ["hands", "discards", "seat", "bighand"].includes(S.perk.id) && run.money - S.perk.price >= (level === "hard" ? 4 : 0) && run.round >= 2) {
       buyPerk(run); return { a: "perk" };
@@ -1027,6 +1171,36 @@ export function botStep(run, arch = "sets", level = "medium") {
     nextRound(run); return { a: "next" };
   }
   return { a: "none" };
+}
+/** The suit your deck has most of. */
+function topSuit(run) {
+  const n = {}; for (const id of run.deck) for (const s of suitsOf(run.cards[id])) n[s] = (n[s] || 0) + 1;
+  return SUITS.slice().sort((a, b) => (n[b] || 0) - (n[a] || 0))[0];
+}
+/** The bot's free Card Table use: dye toward its flush suit, otherwise cut its lowest card. */
+function botTable(run, arch) {
+  const C = run.cards;
+  if (arch === "flush") {
+    const s = topSuit(run);
+    const off = run.deck.filter((id) => !C[id].stone && !suitsOf(C[id]).includes(s)).sort((a, b) => C[a].r - C[b].r);
+    return off.length ? { act: "dye", ids: off.slice(0, 2), suit: s } : null;
+  }
+  if (run.deck.length <= 40) return null;
+  const low = run.deck.filter((id) => !C[id].stone && !C[id].upg && (arch !== "faces" || !isFace(C[id]))).sort((a, b) => C[a].r - C[b].r);
+  return low.length ? { act: "cut", ids: [low[0]] } : null;
+}
+/** Which dealt cards the bot would use a Trick on in the shop, or null to skip it. */
+function botTrickTargets(run, arch, key) {
+  const it = ITEMS[key], C = run.cards;
+  const hand = ((run.shop && run.shop.hand) || []).filter((id) => C[id] && !C[id].stone);
+  const byLow = hand.slice().sort((a, b) => C[a].r - C[b].r), byHigh = byLow.slice().reverse();
+  const pick = (list) => (list.length >= (it.min || 1) ? list.slice(0, it.max) : null);
+  if (it.suit) return arch === "flush" && it.suit === topSuit(run) ? pick(hand.filter((id) => C[id].s !== it.suit)) : null;
+  if (it.trick === "burn" || it.trick === "pawn") return run.deck.length > 36 ? pick(byLow.filter((id) => !C[id].upg && !isFace(C[id]))) : null;
+  if (it.trick === "wild") return arch === "flush" ? pick(byHigh.filter((id) => !C[id].upg)) : null;
+  if (["glass", "lucky", "steel", "gold"].includes(it.trick)) return pick(byHigh.filter((id) => !C[id].upg));
+  if (it.trick === "copy") return arch === "faces" ? pick(byHigh.filter((id) => isFace(C[id]))) : arch === "flush" ? pick(hand.filter((id) => C[id].s === topSuit(run))) : null;
+  return null;
 }
 /**
  * Hard bot discards: try a few "keep" plans (sets, each suit, best straight run),

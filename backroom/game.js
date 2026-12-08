@@ -84,6 +84,9 @@ const RULES = `<h2>How to play Back Room</h2>
   <li><b>Regulars</b> (up to 5) add chips, mult or <b style="color:var(--xmult)">× mult</b>. They score left to right, so multipliers go on the right. New ones sit in the best spot for you.</li>
   <li>Hands level up in <b>families</b>: Pairs (Pair, Two Pair), Three of a Kind+ (Three of a Kind, Full House, Four and Five of a Kind), Straights, Flushes. After each round the house lets you level one. At levels 3, 5, 8 and 12 a family earns <b>mastery</b>: ×1.5, ×2, ×3, ×4.</li>
   <li>Spend money in the shop on regulars, Tips, Tricks, card packs and <b>House Perks</b> (permanent upgrades). You earn $1 interest for every $5 you keep (up to $5).</li>
+  <li>The <b>Card Table</b> in every shop gives you one free change to your deck: cut a card, dye 2 cards a new suit, nudge a rank up or down, or add a plain card. More changes cost a little.</li>
+  <li>Tricks work in a round on cards in your hand, or in the shop on 8 cards dealt from your deck.</li>
+  <li><b>Stone</b> cards match each other: two Stones are a Pair. <b>Gold</b> cards pay $1 every time you play a hand while they stay in your hand.</li>
   <li><b>High Roller</b> rounds (3, 6 and 8) add a twist, shown before you play.</li>
   <li><b>Free Run</b>: practise, retry lost rounds, try decks and stakes. <b>Daily</b>: one attempt, same deal for everyone.</li>
   <li><b>Played Balatro?</b> Regulars are Jokers, Tips are Planet cards, Tricks are Tarot cards, House Perks are Vouchers, stakes are stakes.</li>
@@ -611,6 +614,7 @@ function showCharDetail(i) {
 function itemTap(i) {
   const key = run.items[i]; if (!key) return;
   const it = L.ITEMS[key];
+  if (it.kind === "trick" && run.phase === "shop") return shopTrick(i);
   if (it.kind === "trick" && run.phase === "play") {
     armed = armed === i ? null : i;   // tap again to put it away
     coachDone("trickitem");
@@ -618,7 +622,7 @@ function itemTap(i) {
     return;
   }
   const m = sheet(`${bigItem(key)}
-    ${it.kind === "trick" ? `<p class="muted small">Use Tricks during a round: tap it, pick cards in your hand, then tap Use.</p>` : ""}
+    ${it.kind === "trick" ? `<p class="muted small">Use Tricks in a round (tap it, pick cards in your hand, tap Use) or in the shop.</p>` : ""}
     <div class="btns"><button class="primary" id="use">${it.kind === "tip" ? "Use now" : "Use in a round"}</button><button data-x>Close</button></div>`);
   const use = m.querySelector("#use");
   if (it.kind === "trick") use.disabled = true;
@@ -666,6 +670,7 @@ function nextCoach() {
     if (!seen.trickitem && run.items.some((k) => L.ITEMS[k].kind === "trick")) return { key: "trickitem", target: ".items .it.trick", text: "Purple cards are <b>Tricks</b>. Tap one, pick the cards it changes, then tap Use." };
   }
   if (run.phase === "shop" && !seen.shop) return { key: "shop", target: ".offers", text: "Spend your winnings here. Every <b>$5</b> you keep earns <b>$1</b> interest after the next round (up to $5)." };
+  if (run.phase === "shop" && !seen.table && run.shop.table && !run.shop.table.used) return { key: "table", target: "#ctable", text: "The <b>Card Table</b> gives you one <b>free</b> change to your deck every shop: cut a weak card, dye cards toward a flush, or nudge a rank to fill a straight." };
   return null;
 }
 function maybeCoach() {
@@ -752,7 +757,8 @@ function useArmed() {
   if (r.error) { toast(esc(r.error)); return; }
   armed = null; sfx.big(); persist();
   toast(`${esc(it.name)}!`, "gold");
-  const changed = new Set(r.added ? [] : sel);
+  if (r.money) { pop(document.getElementById("money"), `+$${r.money}`, "money"); sfx.money(); refreshMoney(); }
+  const changed = new Set(r.added ? [] : r.changed || sel);
   sel = []; refreshRack(); layoutHand(); refreshPile(); updateSel();
   document.querySelectorAll("#hand .pc").forEach((c) => { if (changed.has(c.dataset.id)) c.animate([{ transform: "rotateY(90deg)" }, { transform: "none" }], { duration: 320 / prefs.speed }); });
 }
@@ -828,6 +834,11 @@ async function doPlay() {
     if (e) { sfx.shatter(); e.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(1.3) rotate(8deg)", filter: "blur(2px)" }], { duration: 380, fill: "forwards" }); pop(e, "Shattered", "info"); }
   }
   await beat(res.broken.length ? 700 : 520);
+  if (res.gold && res.gold.length) {
+    res.gold.forEach((id, i) => setTimeout(() => { pop(document.querySelector(`#hand [data-id="${CSS.escape(id)}"]`), "+$1", "money"); sfx.money(); }, (i * 140) / prefs.speed));
+    refreshMoney(); bump(document.getElementById("money"));
+    await beat(300 + res.gold.length * 140);
+  }
 
   // clear the stage
   played.querySelectorAll(".pc").forEach((c, i) => c.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${260 + i * 20}px, -40px) rotate(18deg)`, opacity: 0 }],
@@ -956,7 +967,7 @@ function showRoundWin() {
     <h2>${R.score >= R.target * 3 ? "Crushed it" : R.score >= R.target * 1.6 ? "Comfortably done" : "Made it"}</h2>
     <div class="big-score num">${fmt(R.score)}</div>
     <div class="sub">Target ${fmt(R.target)} · ${R.playsUsed} hand${R.playsUsed > 1 ? "s" : ""}</div>
-    <ul class="paylines">${P.lines.map((l, i) => `<li style="animation-delay:${(150 + i * 160) / prefs.speed}ms"><span>${esc(l.label)}</span><b class="num">${l.amt < 0 ? "−" : "+"}$${Math.abs(l.amt)}</b></li>`).join("")}
+    <ul class="paylines">${P.lines.map((l, i) => `<li style="animation-delay:${(150 + i * 160) / prefs.speed}ms"><span>${esc(l.label)}</span><b class="num">${l.paid ? `<span style="opacity:.55;white-space:nowrap">+$${l.paid} ✓</span>` : `${l.amt < 0 ? "−" : "+"}$${Math.abs(l.amt)}`}</b></li>`).join("")}
       <li class="tot" style="animation-delay:${(150 + P.lines.length * 160) / prefs.speed}ms"><span>You now have</span><b class="num">$${run.money}</b></li></ul>
     ${run.tipChoice ? tipChoiceHTML() : ""}
     <button class="primary big" id="toshop" ${run.tipChoice ? "disabled" : ""}>${run.tipChoice ? "Pick a family first" : "To the shop"}</button>`, { cls: "receipt" });
@@ -983,6 +994,7 @@ function renderShop() {
   const nextT = L.targetFor(run, run.round + 1);
   const nextHR = L.isHighRoller(run, run.round + 1);
   const afford = (p) => run.sandbox || run.money >= p;
+  const tc = L.tableCost(run);
   app.innerHTML = `${header(modeLabel(), "#hub", "Lobby")}
   <main class="br-game" id="game">
     <div class="placard"><div class="rd"><span class="shopt">The Shop</span></div><div class="cash">${chipSVG("#d4a64a", "$", "#3a2604")}<b class="num" id="money">$${run.money}</b></div></div>
@@ -992,6 +1004,14 @@ function renderShop() {
       <h3>For sale <small>tap to see, tap Buy to take it</small></h3>
       <div class="offers">${S.offers.map((o, i) => `<div class="offer ${o.sold ? "sold" : ""} ${afford(o.price) ? "" : "cant"}" data-o="${i}">
         ${o.kind === "char" ? bigChar(o.id, "flip", null, null, o.ed) : bigItem(o.id, "flip")}<span class="price">${run.sandbox ? "free" : `$${o.price}`}</span></div>`).join("")}</div>
+      <h3>Card Table <small>${tc ? `next change $${tc}` : "one free change"} · ${run.deck.length} cards</small></h3>
+      <div class="cardtable" id="ctable">${Object.entries(L.TABLE).map(([k, t]) => `<button data-t="${k}" ${afford(tc) ? "" : "disabled"}><b>${esc(t.name)}</b><small>${esc(t.desc)}</small><span class="tcost ${tc ? "" : "free"}">${tc ? `$${tc}` : "Free"}</span></button>`).join("")}
+        <button data-t="copy" class="prem" ${afford(L.copyCost(run)) ? "" : "disabled"}><b>Copy</b><small>Duplicate any card, upgrades included.</small><span class="tcost">$${L.copyCost(run)}</span></button>
+        <button data-t="deck" class="ghost"><b>See deck</b><small>Every card you own.</small></button></div>
+      <h3>${esc(L.PACKS[S.pack.theme || "upgraded"].name)} <small>${S.pack.taken ? "done" : (S.pack.got || []).length ? `take ${S.pack.pick - S.pack.got.length} more (paid)` : `${run.sandbox ? "free" : `$${S.pack.price}`} · ${esc(L.PACKS[S.pack.theme || "upgraded"].desc(S.pack))}`}</small></h3>
+      <div class="pack ${S.pack.taken ? "taken" : ""}" id="pack">${S.pack.cards.map((c, i) => `<div data-k="${i}" class="${(S.pack.got || []).includes(i) ? "got" : ""}">${cardHTML({ ...c, id: `pk${i}` })}</div>`).join("")}</div>
+      ${S.trickpack ? `<h3>Trick pack <small>${S.trickpack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.trickpack.price}`} · keep 1`}</small></h3>
+      <div class="trickpack ${S.trickpack.taken ? "taken" : ""}" id="trickpack">${S.trickpack.tricks.map((k, i) => `<button data-tk="${i}">${bigItem(k)}</button>`).join("")}</div>` : ""}
       ${S.perk ? `<h3>House Perk <small>permanent for this run</small></h3>
       <button class="perk ${S.perk.sold ? "sold" : ""} ${afford(S.perk.price) ? "" : "cant"}" id="perk" ${S.perk.sold ? "disabled" : ""}>
         <span class="pk-ic">✦</span><span class="pk-t"><b>${esc(L.PERKS[S.perk.id].name)}</b><small>${esc(L.PERKS[S.perk.id].desc)}</small></span>
@@ -999,8 +1019,6 @@ function renderShop() {
       ${(run.perks || []).length ? `<div class="owned-perks">${run.perks.map((k) => `<span>✦ ${esc(L.PERKS[k].name)}</span>`).join("")}</div>` : ""}
       ${S.tippack ? `<h3>Tip pack <small>${S.tippack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.tippack.price}`} · level up one family now`}</small></h3>
       <div class="tippack ${S.tippack.taken ? "taken" : ""}" id="tippack">${S.tippack.fams.map((f, i) => `<button data-tp="${i}" ${afford(S.tippack.price) && !S.tippack.taken ? "" : "disabled"}>${famChip(f, 40)}<b>${esc(L.FAMILIES[f].name)}</b><span class="tchands">${esc(L.FAMILIES[f].short)}</span><small>Lv ${L.famLevel(run, f)} → ${L.famLevel(run, f) + 1}</small></button>`).join("")}</div>` : ""}
-      <h3>Card pack <small>${S.pack.taken ? "opened" : `${run.sandbox ? "free" : `$${S.pack.price}`} · tap one card to add it to your deck`}</small></h3>
-      <div class="pack ${S.pack.taken ? "taken" : ""}" id="pack">${S.pack.cards.map((c, i) => `<div data-k="${i}">${cardHTML({ ...c, id: `pk${i}` })}</div>`).join("")}</div>
     </div>
     <div class="shopbar">
       <button id="reroll" ${afford(S.rerollCost) ? "" : "disabled"}>Reroll ${run.sandbox ? "" : `$${S.rerollCost}`}</button>
@@ -1013,14 +1031,28 @@ function renderShop() {
   g.querySelectorAll(".offer").forEach((el) => el.addEventListener("click", () => offerDetail(Number(el.dataset.o))));
   g.querySelector("#pack").addEventListener("click", (e) => {
     const k = e.target.closest("[data-k]"); if (!k) return;
+    if (k.classList.contains("got")) return;
     const c = S.pack.cards[Number(k.dataset.k)];
+    const paid = (S.pack.got || []).length > 0;
     const m = sheet(`<div style="display:flex;justify-content:center;margin:.4rem 0 .8rem">${cardHTML({ ...c, id: "x" }).replace('class="pc', 'style="--cw:96px;--ch:134px" class="pc')}</div>
       <p class="center">${c.upg ? upgradeLine(c) : "A plain card for your deck."}</p>
-      <div class="btns"><button class="primary" id="take" ${afford(S.pack.price) ? "" : "disabled"}>Add to deck · ${run.sandbox ? "free" : `$${S.pack.price}`}</button><button data-x>Close</button></div>`);
+      <div class="btns"><button class="primary" id="take" ${paid || afford(S.pack.price) ? "" : "disabled"}>Add to deck · ${paid || run.sandbox ? "included" : `$${S.pack.price}`}</button><button data-x>Close</button></div>`);
     m.querySelector("#take").addEventListener("click", () => {
       const r = L.buyPack(run, Number(k.dataset.k));
       if (r.error) return toast(esc(r.error));
-      closeSheet(); sfx.money(); persist(); toast("Added to deck", "gold"); renderShop();
+      closeSheet(); sfx.money(); persist(); toast(r.left ? `Added · take ${r.left} more` : "Added to deck", "gold"); renderShop();
+    });
+  });
+  g.querySelector("#ctable").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b && !b.disabled) cardTable(b.dataset.t); });
+  g.querySelector("#trickpack")?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tk]"); if (!b || S.trickpack.taken) return;
+    const k = S.trickpack.tricks[Number(b.dataset.tk)];
+    const m = sheet(`${bigItem(k)}<p class="muted small">Goes into your item slots. Use it now in the shop or during a round.</p>
+      <div class="btns"><button class="primary" id="tk" ${afford(S.trickpack.price) && run.items.length < L.MAX_ITEMS ? "" : "disabled"}>Keep it · ${run.sandbox ? "free" : `$${S.trickpack.price}`}</button><button data-x>Close</button></div>
+      ${run.items.length >= L.MAX_ITEMS ? `<p class="muted small">Your item slots are full. Use one first.</p>` : ""}`);
+    m.querySelector("#tk").addEventListener("click", () => {
+      const r = L.buyTrickPack(run, Number(b.dataset.tk)); if (r.error) return toast(esc(r.error));
+      closeSheet(); sfx.money(); persist(); renderShop();
     });
   });
   g.querySelector("#perk")?.addEventListener("click", () => {
@@ -1054,6 +1086,94 @@ function renderShop() {
     return;
   }
   coachKey = null; maybeCoach();
+}
+/** Order cards by suit, then rank, for pickers. */
+function sortedIds(ids) {
+  const C = run.cards, sv = (id) => (C[id].stone ? 99 : L.SUITS.indexOf(C[id].s));
+  return ids.slice().sort((a, b) => sv(a) - sv(b) || (C[b].r || 0) - (C[a].r || 0));
+}
+/**
+ * A sheet of cards to pick from. o: { ids, min, max, title, desc, controls, ok, onOk(picked, sheet) }.
+ * Cards are picked in tap order (Mirror needs that).
+ */
+function pickCards(o) {
+  let picked = [];
+  const m = sheet(`<h3 style="color:var(--brass-2);margin:.1rem 0">${esc(o.title)}</h3>
+    <p class="muted small" style="margin:.1rem 0 .5rem">${o.desc}</p>
+    <div class="deckgrid${o.ids.length > 12 ? " small" : ""}">${sortedIds(o.ids).map((id) => cardHTML(run.cards[id])).join("")}</div>
+    ${o.controls || ""}
+    <div class="btns">${o.max ? `<button class="primary" id="pok" disabled>${esc(o.ok || "Do it")}</button><button data-x>Cancel</button>` : `<button class="primary" data-x style="grid-column:1/-1">Close</button>`}</div>`);
+  const ok = m.querySelector("#pok");
+  const sync = () => {
+    m.querySelectorAll(".deckgrid .pc").forEach((c) => { const k = picked.indexOf(c.dataset.id); c.classList.toggle("sel", k >= 0); c.dataset.n = k >= 0 && o.max > 1 ? k + 1 : ""; });
+    if (ok) ok.disabled = picked.length < (o.min || 1) || picked.length > o.max || (o.ready && !o.ready(m));
+  };
+  m.querySelector(".deckgrid").addEventListener("click", (e) => {
+    const c = e.target.closest(".pc"); if (!c) return;
+    const id = c.dataset.id;
+    if (!o.max) return;
+    if (picked.includes(id)) picked = picked.filter((x) => x !== id);
+    else if (o.max === 1) picked = [id];
+    else if (picked.length < o.max) picked.push(id);
+    sfx.select(); sync();
+  });
+  m.querySelectorAll("[data-seg] button").forEach((b) => b.addEventListener("click", () => {
+    b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); sync();
+  }));
+  ok?.addEventListener("click", () => o.onOk(picked.slice(), m));
+  sync();
+  return m;
+}
+const segVal = (m, key) => m.querySelector(`[data-seg="${key}"] .on`)?.dataset.v;
+const suitSeg = (key = "suit") => `<div class="seg suitseg" data-seg="${key}">${L.SUITS.map((s) => `<button data-v="${s}" class="${s === "H" || s === "D" ? "red" : ""}">${L.SUIT_SYM[s]}</button>`).join("")}</div>`;
+/** Run a Card Table action and refresh the shop. */
+function tableDo(act, args, msg) {
+  const r = L.tableAction(run, act, args);
+  if (r.error) return toast(esc(r.error));
+  closeSheet(); sfx.big(); persist(); toast(msg, "gold"); renderShop();
+}
+function cardTable(act) {
+  coachDone("table");
+  const T = L.TABLE[act], cost = act === "copy" ? L.copyCost(run) : L.tableCost(run);
+  const price = run.sandbox ? "" : cost ? ` · $${cost}` : " · free";
+  if (act === "deck") return pickCards({ ids: run.deck, min: 99, max: 0, title: `Your deck · ${run.deck.length} cards`, desc: "Everything you'll draw from next round.", ok: "—" });
+  if (act === "cut") return pickCards({ ids: run.deck, max: 1, title: "Cut a card", desc: `Pick 1 card to remove from your deck for good.${run.stats.removed ? ` You've cut ${run.stats.removed} so far.` : ""}`, ok: `Cut it${price}`,
+    onOk: (p) => tableDo("cut", { ids: p }, "Cut") });
+  if (act === "copy") return pickCards({ ids: run.deck, max: 1, title: "Copy a card", desc: "Pick 1 card. An exact copy, upgrade and all, joins your deck.", ok: `Copy it${price}`,
+    onOk: (p) => tableDo("copy", { ids: p }, "Copied") });
+  if (act === "dye") return pickCards({ ids: run.deck.filter((id) => !run.cards[id].stone), max: 2, title: "Dye cards", desc: "Pick up to 2 cards, then the suit they become.", controls: suitSeg(),
+    ready: (m) => !!segVal(m, "suit"), ok: `Dye${price}`, onOk: (p, m) => tableDo("dye", { ids: p, suit: segVal(m, "suit") }, "Dyed") });
+  if (act === "nudge") return pickCards({ ids: run.deck.filter((id) => !run.cards[id].stone), max: 1, title: "Nudge a rank", desc: "Pick 1 card and move it one rank up or down. Great for filling a straight.",
+    controls: `<div class="seg" data-seg="dir"><button data-v="-1">▼ One lower</button><button data-v="1" class="on">▲ One higher</button></div>`,
+    ok: `Nudge${price}`, onOk: (p, m) => tableDo("nudge", { ids: p, dir: Number(segVal(m, "dir")) }, "Nudged") });
+  if (act === "add") {
+    const ranks = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
+    const m = sheet(`<h3 style="color:var(--brass-2);margin:.1rem 0">Add a card</h3><p class="muted small" style="margin:.1rem 0 .5rem">${esc(T.desc)}</p>
+      <div class="addprev" id="addprev"></div>
+      <div class="seg rankseg" data-seg="r">${ranks.map((r) => `<button data-v="${r}">${L.rankLabel(r)}</button>`).join("")}</div>
+      ${suitSeg("s")}
+      <div class="btns"><button class="primary" id="addok" disabled>Add it${price}</button><button data-x>Cancel</button></div>`);
+    const sync = () => {
+      const r = Number(segVal(m, "r")), s = segVal(m, "s");
+      m.querySelector("#addok").disabled = !(r && s);
+      m.querySelector("#addprev").innerHTML = r && s ? cardHTML({ r, s }) : `<div class="pc ghostcard"></div>`;
+    };
+    m.querySelectorAll("[data-seg] button").forEach((b) => b.addEventListener("click", () => { b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); sync(); }));
+    m.querySelector("#addok").addEventListener("click", () => tableDo("add", { r: Number(segVal(m, "r")), s: segVal(m, "s") }, "Added to deck"));
+    sync();
+  }
+}
+/** Use a Trick between rounds, on 8 cards dealt from the deck. */
+function shopTrick(i) {
+  const key = run.items[i], it = L.ITEMS[key];
+  const hand = (run.shop.hand || []).filter((id) => run.cards[id]);
+  pickCards({ ids: hand, min: it.min || 1, max: it.max, title: it.name, desc: `${esc(it.desc)}<br>Dealt from your deck for this shop.`, ok: `Use ${it.name}`,
+    onOk: (p) => {
+      const r = L.useItem(run, i, p); if (r.error) return toast(esc(r.error));
+      closeSheet(); sfx.big(); persist(); toast(`${esc(it.name)}!`, "gold");
+      if (r.money) sfx.money();
+      renderShop();
+    } });
 }
 function offerDetail(i) {
   const o = run.shop.offers[i]; if (!o || o.sold) return;

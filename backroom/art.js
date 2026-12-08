@@ -27,6 +27,7 @@ const ART = {
   collector:     { bg: "#5c4a2a", skin: "#c98d63", hat: "bowler", acc: "glasses",  glyph: "▲", coat: "#8a6a3a" },
   counter:       { bg: "#2a2a3d", skin: "#f0c09a", hat: "none",   acc: "glasses",  glyph: "A", coat: "#41415e" },
   society:       { bg: "#5a1d3a", skin: "#f3cba6", hat: "tiara",  acc: "pearls",   glyph: "♛", coat: "#8f2b5c" },
+  mason:         { bg: "#4a4a4f", skin: "#c98d63", hat: "cap",    acc: "none",     glyph: "◼", coat: "#7a7a80", broad: true },
   bottom:        { bg: "#3a2a1f", skin: "#c98d63", hat: "visor",  acc: "cigar",    glyph: "2", coat: "#5a3a26" },
   shortdeck:     { bg: "#2f3a5a", skin: "#e2a77d", hat: "beret",  acc: "none",     glyph: "4", coat: "#4a5a8a" },
   lastcall:      { bg: "#4a1f1f", skin: "#d9b08c", hat: "none",   acc: "bow",      glyph: "⌛", coat: "#e9e4d4" },
@@ -151,4 +152,4 @@ export function chipSVG(fill, label = "", ring = "#f4efe2") {
 
 export const FAM_ABBR = { pairs: "2", sets: "3+", straights: "STR", flushes: "FL", high: "HC" };
 export const HAND_ABBR = { high: "HC", pair: "PR", twopair: "2P", trips: "3K", straight: "ST", flush: "FL", full: "FH", quads: "4K", sflush: "SF", five: "5K" };
-export const TRICK_GLYPH = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠", copy: "⧉", burn: "✂", rankup: "↑", gold: "$", glass: "◇", steel: "▣", lucky: "☘", wild: "✱", stone: "◼" };
+export const TRICK_GLYPH = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠", copy: "⧉", burn: "✂", rankup: "↑", gold: "$", glass: "◇", steel: "▣", lucky: "☘", wild: "✱", stone: "◼", demote: "↓", mirror: "⇄", pawn: "¤" };

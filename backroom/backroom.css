@@ -546,3 +546,36 @@ ol.history .hd { font-weight: 900; color: var(--brass-2); text-align: center; }
 .tcopt .tchands, .tippack .tchands { font-size: .66rem; line-height: 1.25; color: #6b6253; margin: .05rem 0 .1rem; }
 .tippack .tchands, .overlay .box:not(.receipt) .tcopt .tchands { color: var(--muted); }
 .tcopt b, .tippack button b { line-height: 1.1; }
+
+/* ---- Card Table, themed packs, Trick pack, card pickers */
+.cardtable { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.cardtable button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; text-align: left; padding: .5rem .55rem 1.6rem;
+  border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--text); min-height: 86px; }
+.cardtable button b { font-family: var(--display); font-size: 1rem; color: var(--brass-2); }
+.cardtable button small { font-size: .68rem; line-height: 1.2; color: var(--muted); }
+.cardtable button .tcost { position: absolute; left: .55rem; bottom: .4rem; font-weight: 900; font-size: .78rem; padding: 1px 7px; border-radius: 8px; background: #f4efe2; color: #2a1b02; }
+.cardtable button .tcost.free { background: var(--go); color: #062a14; }
+.cardtable button.prem b { color: var(--money, #f0c75a); }
+.cardtable button.ghost { background: transparent; border-style: dashed; }
+.cardtable button:disabled { opacity: .4; }
+.pack { flex-wrap: wrap; }
+.pack .pc { --cw: 54px; --ch: 76px; }
+.pack .got { opacity: .3; pointer-events: none; }
+.trickpack { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.trickpack button { padding: 0; border: 0; background: none; text-align: left; color: inherit; }
+.trickpack .bigch { height: 100%; }
+.trickpack .bigch .art { height: 56px; }
+.trickpack .bigch .ds { font-size: .66rem; }
+.trickpack.taken { opacity: .35; pointer-events: none; }
+.deckgrid { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin: .3rem 0 .6rem; max-height: 52vh; overflow-y: auto; padding: 4px; }
+.deckgrid .pc { --cw: 54px; --ch: 76px; cursor: pointer; transition: transform .15s var(--ease-out); }
+.deckgrid.small .pc { --cw: 40px; --ch: 56px; }
+.deckgrid .pc.sel { transform: translateY(-5px); box-shadow: 0 0 0 3px var(--go), 0 6px 12px rgba(0, 0, 0, .4); }
+.deckgrid .pc[data-n]:not([data-n=""])::after { content: attr(data-n); position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--go); color: #062a14; font: 900 .7rem/18px var(--ui); text-align: center; z-index: 3; }
+.seg.suitseg, .seg.rankseg { margin: .35rem 0; }
+.seg.suitseg button { font-size: 1.3rem; } .seg.suitseg button.red { color: #e0484f; }
+.seg.rankseg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.seg.rankseg button { padding: .4rem 0; font-weight: 800; }
+.addprev { display: flex; justify-content: center; margin: .2rem 0 .4rem; } .addprev .pc { --cw: 72px; --ch: 100px; }
+.pc.ghostcard { border: 2px dashed var(--line); background: transparent; box-shadow: none; }
