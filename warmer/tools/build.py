@@ -11,13 +11,13 @@ Writes (all static, no build step for the site):
   warmer/data/t/dN.json   daily secret N (eN = easy practice, pN = hard practice): its 1,000 nearest words + similarity x10000 (word itself first),
                           "q": similarity at fixed positions (to place any guess among all words),
                           "c": 1 per top word that is an everyday word (hints prefer these),
-                          "t": part of speech (n/v/a, for clues),
+                          "t": part of speech (n/v/a, for clues), "h": human clues (category, kind, definition),
                           "bot": the Coach's solve, step by step (see bot_solve); "rival": the Rival's
   warmer/data/meta.json   counts + start date
 Guessable words = word2vec ∩ Word Shake's SCOWL dictionary (lowercase, letters only).
 Secret words also need WordNet (pip install nltk; NLTK_DATA=<dir holding corpora/wordnet>).
 """
-import json, os, random, sys
+import json, os, random, re, sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +135,63 @@ killers shot shots shooting shootings gunman gunmen raped beheaded bombs bomber 
 homicides slain deaths dying wounds wounded strangled molested assaulted dismembered decapitated gruesome bloody
 blood mutilated victim's""".split())
 
+# --- Human clues (WordNet): broad category, what kind of thing it is, and its definition ---------
+CATEGORY = {
+    "noun.artifact": "a thing people make", "noun.food": "food or drink", "noun.animal": "an animal",
+    "noun.plant": "a plant", "noun.body": "part of the body", "noun.object": "a natural thing",
+    "noun.substance": "a material or substance", "noun.location": "a place", "noun.person": "a kind of person",
+    "noun.act": "an action or activity", "noun.attribute": "a quality", "noun.cognition": "an idea or kind of knowledge",
+    "noun.communication": "something said, written or shown", "noun.event": "an event", "noun.feeling": "a feeling",
+    "noun.group": "a group", "noun.state": "a state or condition", "noun.time": "a time or period",
+    "noun.quantity": "an amount or measure", "noun.process": "a process", "noun.possession": "money or property",
+    "noun.relation": "a relationship", "noun.shape": "a shape", "noun.phenomenon": "something that happens",
+    "noun.motive": "a reason or goal", "noun.Tops": "a basic concept",
+    "verb.motion": "an action involving movement", "verb.communication": "an action about communicating",
+    "verb.change": "an action that changes something", "verb.cognition": "an action about thinking",
+    "verb.social": "something people do together", "verb.possession": "an action about having or giving",
+    "verb.creation": "an action that makes something", "verb.consumption": "an action about using or eating",
+    "verb.competition": "an action about competing or fighting", "verb.contact": "an action involving touch",
+    "verb.perception": "an action about sensing", "verb.emotion": "an action about feelings",
+    "verb.body": "an action of the body", "verb.stative": "a state of being", "verb.weather": "about the weather",
+    "adj.all": "a describing word (adjective)", "adj.pert": "a describing word (adjective)", "adj.ppl": "a describing word (adjective)",
+}
+VAGUE = set("""entity physical_entity abstraction object whole artifact instrumentality causal_agent organism matter thing
+unit part group act attribute state event psychological_feature relation measure being living_thing person people
+content communication activity cognition location region area way""".split())
+
+def best_synset(w, pos):
+    from nltk.corpus import wordnet as wn
+    syns = [x for x in wn.synsets(w) if {"s": "a"}.get(x.pos(), x.pos()) == pos] or wn.synsets(w)
+    if not syns: return None
+    return max(syns, key=lambda x: (sum(l.count() for l in x.lemmas() if l.name() == w), -syns.index(x)))
+
+def human_clues(w, pos):
+    """→ {"cat": broad category, "kind": "a kind of case" / "a way to move" / "the opposite of weak", "def": definition with the word blanked}."""
+    s = best_synset(w, pos)
+    if not s: return {}
+    out = {"cat": CATEGORY.get(s.lexname(), {"n": "a thing", "v": "an action (verb)", "a": "a describing word (adjective)"}.get(pos, ""))}
+    fam = lambda x: x.startswith(w[:max(4, len(w) - 2)]) or w.startswith(x[:max(4, len(x) - 2)])
+    if re.search(r"\b" + re.escape(w), out["cat"]):   # "body" → "part of the body" would give it away
+        out["cat"] = {"n": "a thing", "v": "an action (verb)", "a": "a describing word (adjective)"}.get(pos, "a word")
+    if s.pos() == "n" or s.pos() == "v":
+        chain = s.hypernyms() + [h2 for h in s.hypernyms() for h2 in h.hypernyms()]
+        for h in chain:
+            name = h.lemma_names()[0]
+            if name.lower() in VAGUE or fam(name.lower()): continue
+            name = name.replace("_", " ")
+            out["kind"] = f"a kind of {name}" if s.pos() == "n" else f"a way to {name}"
+            break
+    else:
+        ants = [a.name() for l in s.lemmas() for a in l.antonyms()]
+        sims = [x.lemma_names()[0] for x in s.similar_tos()]
+        if ants: out["kind"] = f"the opposite of {ants[0].replace('_', ' ')}"
+        elif sims: out["kind"] = f"similar to {sims[0].replace('_', ' ')}"
+    d = s.definition()
+    d = re.sub(r"^\([^)]*\)\s*", "", d)                       # drop "(computer science) "
+    d = re.sub(r"\b\w+\b", lambda m: "___" if m.group(0).lower() == w or (len(m.group(0)) >= 4 and fam(m.group(0).lower())) else m.group(0), d)
+    out["def"] = d[:1].upper() + d[1:]
+    return out
+
 def shard(w):
     h = 2166136261
     for c in w.encode():
@@ -227,7 +284,7 @@ def main(binpath):
             if len(coach) > BOT_MAX and w not in fixed: continue
             sims = X @ X[vocab.index(w)]
             order = np.argsort(-sims); srt = sims[order]
-            out = {"w": w[::-1], "t": primary(w)[0] or "n",
+            out = {"w": w[::-1], "t": primary(w)[0] or "n", "h": human_clues(w, primary(w)[0] or "n"),
                    "top": " ".join(vocab[i] for i in order[:TOP]),
                    "s": [int(round(float(x) * 10000)) for x in srt[:TOP]],
                    # similarity at fixed positions, so the game can place any guess: "#2,300 of 54,182"

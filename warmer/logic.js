@@ -46,10 +46,11 @@ export function parsePuzzle(j) {
   const top = j.top.split(" ");
   const index = new Map(top.map((w, i) => [w, i]));
   const q = (j.q || []).map(([m, s]) => [m, s / 100]);
+  const human = j.h || null;
   return {
     word: [...j.w].reverse().join(""), top, sims: j.s.map((x) => x / 100), index, q,
     total: q.length ? q[q.length - 1][0] + 1 : 0, bot: j.bot || [], rival: j.rival || [], type: j.t || "",
-    common: j.c ? [...j.c].map((x) => x === "1") : top.map(() => true),
+    common: j.c ? [...j.c].map((x) => x === "1") : top.map(() => true), human,
   };
 }
 
@@ -141,9 +142,9 @@ export function hintWord(p, guessed) {
 /**
  * A coaching tip for where the player is right now ("" if none). Text uses **word** for bold.
  */
-export function tip(p, guesses) {
-  const c = clues(p, guesses.length);
-  if (c.justUnlocked) return `🔓 New clue: the secret word ${c.justUnlocked.say}. Use it!`;
+export function tip(p, guesses, hints = 0) {
+  const c = clues(p, guesses.length, hints);
+  if (c.justUnlocked) return `🔓 New clue: the secret word ${c.justUnlocked.say}`;
   if (!guesses.length) return "";
   const best = guesses.reduce((b, g) => (g.sim > b.sim ? g : b));
   const pos = posOf(p, best) ?? (best.rank ? TOP - best.rank : TOP * 5);
@@ -158,49 +159,63 @@ export function tip(p, guesses) {
 
 /** Free clues that unlock as you guess (same for everyone, so the leaderboard stays fair). */
 /**
- * Free clues unlock as you guess (same for everyone, so the leaderboard stays fair):
- * type at 2 guesses, length at 4, first letter at 6, a related word at 9, then one more letter
- * every 3 guesses (2nd at 12, 3rd at 15, …), stopping one letter short of the whole word.
+ * Free clues unlock as you guess, like 20 Questions (the same for everyone, so the leaderboard stays fair):
+ * a broad category at 2 guesses ("a thing people make"), the kind of thing at 5 ("a kind of case"),
+ * the length at 8, the first letter at 11, the dictionary definition at 15, then one more letter every
+ * 3 guesses, stopping one letter short of the whole word. Each Hint reveals the next clue early.
+ * Category, kind and definition come from WordNet (tools/build.py human_clues), not the word model.
  */
-export const CLUE_AT = [2, 4, 6, 9];
+export const CLUE_AT = [2, 5, 8, 11, 15];
 export const LETTER_EVERY = 3;
 
-/** Related word clue: an everyday word around #300, never a form of the secret. */
+/** Related word from the word model's list (kept for old data files without WordNet clues). */
 export function clueWord(p) {
   for (let i = 300; i < TOP; i++) if (p.common?.[i] !== false && !sameFamily(p.top[i], p.word)) return p.top[i];
   return p.top[300];
 }
 
-/**
- * Clues for a game with n guesses so far.
- * → { list: [{ at, kind, label, value, say, open }], letters (how many revealed), type, length (or 0 if hidden),
- *     related (or ""), next: { at, label } | null, justUnlocked }
- */
-export function clues(p, n) {
+/** The whole clue ladder for a secret, in order. */
+export function clueList(p) {
   const W = p.word.toUpperCase();
-  const type = { n: "noun", v: "verb", a: "adjective" }[p.type];
-  const typeSay = { n: "is a noun (a thing, person or place)", v: "is a verb (an action)", a: "is an adjective (it describes something)" }[p.type];
-  const rel = clueWord(p);
-  const list = [
-    type && { at: CLUE_AT[0], kind: "type", label: "word type", value: type, say: typeSay },
-    { at: CLUE_AT[1], kind: "length", label: "length", value: `${W.length} letters`, say: `has ${W.length} letters` },
-    { at: CLUE_AT[2], kind: "letter", label: "first letter", value: W[0], say: `starts with **${W[0]}**` },
-    { at: CLUE_AT[3], kind: "related", label: "related word", value: rel, say: `is related to **${rel}** (about ${fmtPos(p.index.get(rel) ?? 300)})` },
-  ].filter(Boolean);
+  const h = p.human || {};
+  const type = { n: "noun", v: "verb", a: "adjective" }[p.type] || "";
+  const list = [];
+  const at = (i) => CLUE_AT[i];
+  list.push({ kind: "cat", label: "category", value: h.cat || type || "a word", say: `is **${h.cat || type}**` });
+  if (h.kind) list.push({ kind: "kind", label: "what kind", value: h.kind, say: `is **${h.kind}**` });
+  list.push({ kind: "length", label: "length", value: `${W.length} letters`, say: `has **${W.length} letters**` });
+  list.push({ kind: "letter", label: "first letter", value: W[0], say: `starts with **${W[0]}**` });
+  list.push(h.def
+    ? { kind: "def", label: "definition", value: h.def, say: `means: “${h.def}”` }
+    : { kind: "related", label: "related word", value: clueWord(p), say: `is related to **${clueWord(p)}**` });
+  list.forEach((c, i) => { c.at = at(i); });
   for (let k = 2; k < W.length; k++) {
     const ord = ["", "", "2nd", "3rd"][k] || `${k}th`;
-    list.push({ at: CLUE_AT[3] + LETTER_EVERY * (k - 1), kind: "letter", label: `${ord} letter`, value: W[k - 1], say: `starts with **${W.slice(0, k)}**` });
+    list.push({ kind: "letter", label: `${ord} letter`, value: W[k - 1], at: list[list.length - 1].at + LETTER_EVERY, say: `starts with **${W.slice(0, k)}**` });
   }
-  for (const c of list) c.open = n >= c.at;
-  const open = list.filter((c) => c.open);
-  const next = list.find((c) => !c.open) || null;
+  return list;
+}
+
+/**
+ * Clues after n guesses and h hints: the first (scheduled + h) clues are open.
+ * → { list, open (count), letters, cat, kindText, length (0 if hidden), def, related, next: { at, label, inGuesses } | null,
+ *     justUnlocked (the clue that just opened on guess n, if any) }
+ */
+export function clues(p, n, h = 0) {
+  const list = clueList(p);
+  const due = list.filter((c) => c.at <= n).length;
+  const open = Math.min(list.length, due + h);
+  list.forEach((c, i) => { c.open = i < open; });
+  const got = (k) => list.find((c) => c.open && c.kind === k);
+  const nextNatural = list[open - h] && open < list.length ? list[open - h] : null;   // hints shift the schedule
+  const nextClue = open < list.length ? list[open] : null;
   return {
-    list, letters: open.filter((c) => c.kind === "letter").length,
-    type: open.some((c) => c.kind === "type") ? type : "",
-    length: open.some((c) => c.kind === "length") ? W.length : 0,
-    related: open.some((c) => c.kind === "related") ? rel : "",
-    next: next && { at: next.at, label: next.label },
-    justUnlocked: list.find((c) => c.at === n) || null,
+    list, open, letters: list.filter((c) => c.open && c.kind === "letter").length,
+    cat: got("cat")?.value || "", kindText: got("kind")?.value || "",
+    length: got("length") ? p.word.length : 0,
+    def: got("def")?.value || "", related: got("related")?.value || "",
+    next: nextClue && nextNatural ? { at: nextNatural.at, label: nextClue.label, inGuesses: nextNatural.at - n } : null,
+    justUnlocked: open > Math.min(list.length, list.filter((c) => c.at <= n - 1).length + h) ? list[open - 1] : null,
   };
 }
 
