@@ -38,6 +38,7 @@ function schedule(key, ms, fn) {
 
 startRoom({
   id: "trivia",
+  back: { href: "../", label: "Trivia" },
   title: "Trivia Party",
   emoji: "🎉",
   minPlayers: 1,

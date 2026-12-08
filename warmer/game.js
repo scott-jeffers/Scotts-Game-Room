@@ -35,9 +35,12 @@ const localDate = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZon
 const prettyDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const f2 = (n) => Number(n).toFixed(2);
 
-function header(title = "🌡️ Warmer") {
+// ‹ goes up one level: from the Warmer hub to the games list, from a game, result or replay back to
+// the Warmer hub (a reload: progress is already saved, and it stops any running replay).
+function header(title = "🌡️ Warmer", inside = title !== "🌡️ Warmer") {
   return `<header class="topbar">
-    <a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>
+    ${inside ? `<a class="home" href="./" aria-label="Back to Warmer">‹ <span>Warmer</span></a>`
+      : `<a class="home" href="../" aria-label="Back to Nightly Table">‹ <span>Games</span></a>`}
     <div class="title">${title}</div>
     <div class="extra">
       <button class="icon" data-help aria-label="How to play">?</button>
@@ -175,7 +178,7 @@ async function submitScore(date, st) {
 let G = null; // { mode, date?, name, p, target, st, key }
 
 async function load(mode, name, key, extra = {}) {
-  app.innerHTML = `${header()}<main class="card"><p class="muted">Loading the secret word…</p></main>`;
+  app.innerHTML = `${header("🌡️ Warmer", true)}<main class="card"><p class="muted">Loading the secret word…</p></main>`;
   try {
     const p = await L.puzzle(name);
     const target = await L.vector(p.word);
