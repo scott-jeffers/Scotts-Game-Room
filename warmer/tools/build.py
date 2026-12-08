@@ -25,7 +25,7 @@ DICT = os.path.join(ROOT, "..", "wordshake", "words.txt")
 SHARDS = 512
 TOP = 1000
 START = "2026-12-07"
-FIXED = ["session"]   # secrets already played (d0 = 2026-12-07); never change these
+FIXED = ["session", "mouse"]   # daily secrets already played (d0 = 2026-12-07, d1 = 2026-12-08); never change these
 BOT_MAX = 70          # skip secrets the computer needs more than this many guesses for (too odd for a daily)
 RIVAL = {"fuzz": 20, "cold": 0.5}   # the beatable Rival: picks among its top 20 ideas, uses cold clues less
 CONCRETE = {"noun.artifact", "noun.food", "noun.animal", "noun.plant", "noun.body", "noun.object",
@@ -177,7 +177,7 @@ def human_clues(w, pos):
         chain = s.hypernyms() + [h2 for h in s.hypernyms() for h2 in h.hypernyms()]
         for h in chain:
             name = h.lemma_names()[0]
-            if name.lower() in VAGUE or fam(name.lower()): continue
+            if name.lower() in VAGUE or fam(name.lower()) or re.search(r"\b" + re.escape(w), name.lower().replace("_", " ")): continue
             name = name.replace("_", " ")
             out["kind"] = f"a kind of {name}" if s.pos() == "n" else f"a way to {name}"
             break
@@ -210,7 +210,8 @@ def load_bin(path):
     V = np.stack(rows).astype(np.float32)
     return words, V / np.linalg.norm(V, axis=1, keepdims=True)
 
-def main(binpath):
+def load_vocab(binpath):
+    """Everything the builders share: vocab (guessable words), X (unit vectors), rank, dic, bot vocabulary…"""
     words, V = load_bin(binpath)
     rank = {}
     for i, w in enumerate(words): rank.setdefault(w, i)
@@ -220,6 +221,92 @@ def main(binpath):
         if l and l[0] != "#": dic[l.lstrip("+-")] = l[0]
     vocab = sorted((w for w in rank if w.isalpha() and w.isascii() and w.islower() and w in dic), key=rank.get)
     X = V[[rank[w] for w in vocab]]
+    botids = np.array([i for i, w in enumerate(vocab) if dic[w] == "+" and rank[w] < 30000 and len(w) >= 3 and w not in GRIM])
+    common = np.zeros(len(vocab), bool); common[botids] = True
+    for i, w in enumerate(vocab):
+        if len(w) < 4 or w in STOP: common[i] = False
+    marks = sorted(set(int(round(x)) for x in np.geomspace(1000, len(vocab) - 2, 40)))   # log-spaced positions
+    return {"vocab": vocab, "X": X, "rank": rank, "dic": dic, "botids": botids, "common": common, "marks": marks,
+            "index": {w: i for i, w in enumerate(vocab)}}
+
+def primary(w):
+    """Most common sense of w: (part of speech n/v/a, WordNet lexical file)."""
+    from nltk.corpus import wordnet as wn
+    from collections import Counter
+    c = Counter()
+    for syn in wn.synsets(w):
+        if syn.pos() == "r": continue
+        for l in syn.lemmas():
+            if l.name() == w: c[({"s": "a"}.get(syn.pos(), syn.pos()), syn.lexname())] += l.count() + 0.1
+    return c.most_common(1)[0][0] if c else (None, None)
+
+def base_form(w):
+    """Not an inflected verb ("tore", "chosen"), comparative ("lighter") or other non-base form."""
+    from nltk.corpus import wordnet as wn
+    if not any(wn.morphy(w, p) == w for p in "nva"): return False
+    if wn.morphy(w, "v") not in (None, w): return False
+    if wn.morphy(w, "a") not in (None, w): return False
+    return True
+
+def nounish(x):
+    """x has at least as many noun meanings as verb or adjective meanings (handles plurals and verb forms)."""
+    from nltk.corpus import wordnet as wn
+    n = len(wn.synsets(x, "n"))
+    return n > 0 and n >= len(wn.synsets(x, "v")) and n >= len(wn.synsets(x, "a")) + len(wn.synsets(x, "s"))
+
+def sense_ok(w, ctx, k=12, need=0.3):
+    """For a noun secret: the word model must also see a noun (enough of its nearest words are nouns).
+    Catches words like "rose", which the model only knows as "prices rose" while the clues say "a plant".
+    Known bad words score <= 0.08 here, good ones >= 0.5."""
+    if primary(w)[0] != "n": return True
+    X, vocab = ctx["X"], ctx["vocab"]
+    near = [vocab[i] for i in np.argsort(-(X @ X[ctx["index"][w]]))[1:k + 1]]
+    return sum(1 for x in near if nounish(x)) / k >= need
+
+def pools(ctx):
+    """Candidate secrets, shuffled: easy (concrete everyday nouns, for the daily word) and hard (any familiar word)."""
+    from nltk.corpus import wordnet as wn
+    rank, dic = ctx["rank"], ctx["dic"]
+    def familiar(w):
+        c = sum(l.count() for syn in wn.synsets(w) if syn.pos() != "r" for l in syn.lemmas() if l.name() == w)
+        return c >= 2 or rank[w] < 6000
+    def plain(w, lo, hi, minlen):
+        i = rank[w]
+        if not (dic[w] == "+" and minlen <= len(w) <= 9 and lo <= i < hi): return False
+        if w in STOP or w in GRIM or w in FIXED or rank.get(w.capitalize(), 10**9) < i: return False
+        if w.endswith(("ed", "ing", "ly", "est")): return False
+        if w.endswith("s") and (w[:-1] in dic or w[:-2] in dic or w[:-3] + "y" in dic): return False   # plurals
+        return base_form(w)
+    easy = [w for w in ctx["vocab"] if plain(w, 200, 12000, 3) and wn.morphy(w, "n") == w
+            and primary(w)[0] == "n" and primary(w)[1] in CONCRETE]
+    hard = [w for w in ctx["vocab"] if plain(w, 200, 15000, 4) and familiar(w)]
+    random.Random(20261207).shuffle(easy); random.Random(20261208).shuffle(hard)
+    return easy, hard
+
+def make_puzzle(w, ctx, check=True):
+    """One secret's data file contents, or None if it fails the checks (sense, computer solvable in <= BOT_MAX)."""
+    if check and not sense_ok(w, ctx): return None
+    vocab, X = ctx["vocab"], ctx["X"]
+    try:
+        coach = bot_solve(w, vocab, X, ctx["botids"])
+        rival = bot_solve(w, vocab, X, ctx["botids"], **RIVAL)
+    except RuntimeError: return None
+    if check and len(coach) > BOT_MAX: return None
+    sims = X @ X[ctx["index"][w]]
+    order = np.argsort(-sims); srt = sims[order]
+    pos = primary(w)[0] or "n"
+    return {"w": w[::-1], "t": pos, "h": human_clues(w, pos),
+            "top": " ".join(vocab[i] for i in order[:TOP]),
+            "s": [int(round(float(x) * 10000)) for x in srt[:TOP]],
+            # similarity at fixed positions, so the game can place any guess: "#2,300 of 54,182"
+            "q": [[m, int(round(float(srt[m]) * 10000))] for m in ctx["marks"]] + [[len(vocab) - 1, int(round(float(srt[-1]) * 10000))]],
+            "c": "".join("1" if ctx["common"][i] else "0" for i in order[:TOP]),   # everyday words (hints, clues)
+            "bot": coach, "rival": rival}
+
+def main(binpath):
+    """Full rebuild. NOTE: this re-deals every future daily word; days already played are pinned in FIXED."""
+    ctx = load_vocab(binpath)
+    vocab, X = ctx["vocab"], ctx["X"]
     print("guessable words:", len(vocab))
 
     # --- vectors, sharded
@@ -231,43 +318,9 @@ def main(binpath):
         head = " ".join(vocab[i] for i in ids).encode() + b"\n"
         open(os.path.join(vdir, f"{s:03d}.bin"), "wb").write(head + q[ids].tobytes())
 
-    # --- secret words: familiar base-form nouns, verbs and adjectives (WordNet), no names, nothing grim
-    from nltk.corpus import wordnet as wn   # pip install nltk; NLTK_DATA must hold corpora/wordnet
-    from collections import Counter
-    def familiar(w):
-        if not any(wn.morphy(w, p) == w for p in "nva"): return False   # base form only: not "begun", "pumps"
-        if wn.morphy(w, "v") not in (None, w): return False                # inflected verb: "swept", "frozen"
-        if wn.morphy(w, "a") not in (None, w): return False                # comparative: "smaller"
-        c = sum(l.count() for syn in wn.synsets(w) if syn.pos() != "r" for l in syn.lemmas() if l.name() == w)
-        return c >= 2 or rank[w] < 6000
-    def primary(w):
-        """Most common sense of w: (part of speech n/v/a, WordNet lexical file)."""
-        c = Counter()
-        for syn in wn.synsets(w):
-            if syn.pos() == "r": continue
-            for l in syn.lemmas():
-                if l.name() == w: c[({"s": "a"}.get(syn.pos(), syn.pos()), syn.lexname())] += l.count() + 0.1
-        return c.most_common(1)[0][0] if c else (None, None)
-    def plain(w, lo, hi, minlen):
-        i = rank[w]
-        if not (dic[w] == "+" and minlen <= len(w) <= 9 and lo <= i < hi): return False
-        if w in STOP or w in GRIM or w in FIXED or rank.get(w.capitalize(), 10**9) < i: return False
-        if w.endswith(("ed", "ing", "ly", "est")): return False
-        if w.endswith("s") and (w[:-1] in dic or w[:-2] in dic or w[:-3] + "y" in dic): return False   # plurals
-        return True
-    # Easy: concrete everyday nouns (things, food, animals, places, body, people). Used for the daily word.
-    easy = [w for w in vocab if plain(w, 200, 12000, 3) and wn.morphy(w, "n") == w
-            and primary(w)[0] == "n" and primary(w)[1] in CONCRETE]
-    # Hard: any familiar noun, verb or adjective, abstract ones included.
-    hard = [w for w in vocab if plain(w, 200, 15000, 4) and familiar(w)]
-    random.Random(20261207).shuffle(easy); random.Random(20261208).shuffle(hard)
+    # --- secret words
+    easy, hard = pools(ctx)
     print("candidates: easy %d, hard %d" % (len(easy), len(hard)))
-
-    botids = np.array([i for i, w in enumerate(vocab) if dic[w] == "+" and rank[w] < 30000 and len(w) >= 3 and w not in GRIM])
-    marks = sorted(set(int(round(x)) for x in np.geomspace(1000, len(vocab) - 2, 40)))   # log-spaced positions
-    common = np.zeros(len(vocab), bool); common[botids] = True
-    for i, w in enumerate(vocab):
-        if len(w) < 4 or w in STOP: common[i] = False
     tdir = os.path.join(ROOT, "data", "t"); os.makedirs(tdir, exist_ok=True)
     for f in os.listdir(tdir): os.remove(os.path.join(tdir, f))
     used = set(); stats = {"coach": [], "rival": []}
@@ -277,23 +330,11 @@ def main(binpath):
         for w in list(fixed) + pool:
             if len(out_words) == n: break
             if w in used: continue
-            try:
-                coach = bot_solve(w, vocab, X, botids)
-                rival = bot_solve(w, vocab, X, botids, **RIVAL)
-            except RuntimeError: continue
-            if len(coach) > BOT_MAX and w not in fixed: continue
-            sims = X @ X[vocab.index(w)]
-            order = np.argsort(-sims); srt = sims[order]
-            out = {"w": w[::-1], "t": primary(w)[0] or "n", "h": human_clues(w, primary(w)[0] or "n"),
-                   "top": " ".join(vocab[i] for i in order[:TOP]),
-                   "s": [int(round(float(x) * 10000)) for x in srt[:TOP]],
-                   # similarity at fixed positions, so the game can place any guess: "#2,300 of 54,182"
-                   "q": [[m, int(round(float(srt[m]) * 10000))] for m in marks] + [[len(vocab) - 1, int(round(float(srt[-1]) * 10000))]],
-                   "c": "".join("1" if common[i] else "0" for i in order[:TOP]),   # everyday words (hints, clues)
-                   "bot": coach, "rival": rival}
+            out = make_puzzle(w, ctx, check=w not in fixed)
+            if not out: continue
             json.dump(out, open(os.path.join(tdir, f"{prefix}{len(out_words)}.json"), "w"), separators=(",", ":"))
             used.add(w); out_words.append(w)
-            stats["coach"].append(len(coach)); stats["rival"].append(len(rival))
+            stats["coach"].append(len(out["bot"])); stats["rival"].append(len(out["rival"]))
         return out_words
 
     daily = make(easy, N_DAILY, "d", FIXED)
