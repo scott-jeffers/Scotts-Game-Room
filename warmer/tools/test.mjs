@@ -1,7 +1,7 @@
 // node warmer/tools/test.mjs: checks the data files and logic.js agree.
 import { readFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
-import { makeLoader, score, hintWord, dayNumber, clean, cosine, posOf, fmtPos, warmth, tip, sameFamily, botStory, TOP } from "../logic.js";
+import { makeLoader, score, hintWord, dayNumber, clean, cosine, posOf, fmtPos, warmth, tip, clues, clueWord, isHot, sameFamily, botStory, TOP, HOT, CLUE_AT } from "../logic.js";
 
 const base = new URL("../data/", import.meta.url);
 const L = makeLoader(base.href,
@@ -18,7 +18,8 @@ assert.ok(sameFamily("vocal", "vocals") && sameFamily("pumping", "pump") && !sam
 
 let worst = 0, checked = 0, posErr = 0, posN = 0;
 const exact = JSON.parse(readFileSync(new URL("./exactpos.json", import.meta.url), "utf8"));
-for (const name of ["d0", "d1", "d2", "d5", `d${meta.daily - 1}`, "p0", "p3", `p${meta.practice - 1}`]) {
+const rivals = [], coaches = [];
+for (const name of ["d0", "d1", "d2", "d5", `d${meta.daily - 1}`, "e0", "e3", `e${meta.easy - 1}`, "p0", "p3", `p${meta.practice - 1}`]) {
   const p = await L.puzzle(name);
   const tv = await L.vector(p.word);
   assert.ok(tv, `secret ${p.word} has a vector`);
@@ -51,14 +52,34 @@ for (const name of ["d0", "d1", "d2", "d5", `d${meta.daily - 1}`, "p0", "p3", `p
   assert.ok(p.index.get(h) >= 700 && p.index.get(h) < TOP && !sameFamily(h, p.word), `hint ${h}`);
   const h2 = hintWord(p, [far, score(p, h, null, tv)]);
   assert.ok(p.index.get(h2) < p.index.get(h) && h2 !== p.word, "next hint is closer");
-  assert.ok(tip(p, [far]) && tip(p, [far, far, far, far]).includes("different topic"));
+  assert.ok(tip(p, [far]) && tip(p, [far, far, far, far, far]).includes("different topic"));
+  // clues: type after 3, length after 6, first letter after 10, related word after 15
+  assert.ok(["n", "v", "a"].includes(p.type), "has a word type");
+  assert.equal(clues(p, 2).list.filter((c) => c.open).length, 0);
+  assert.equal(clues(p, 3).justUnlocked.label, "Type");
+  assert.equal(clues(p, 9).list.filter((c) => c.open).length, 2);
+  assert.equal(clues(p, 15).list.filter((c) => c.open).length, 4);
+  assert.equal(clues(p, 15).next, null);
+  assert.ok(tip(p, Array(6).fill(far)).startsWith("🔓"), "tip announces a new clue");
+  const cw = clueWord(p);
+  assert.ok(p.index.get(cw) >= 300 && !sameFamily(cw, p.word) && cw !== p.word, `clue word ${cw}`);
+  if (name.startsWith("d") && name !== "d0" || name.startsWith("e")) assert.equal(p.type, "n", "easy words are nouns");
+  assert.ok(isHot(p, { sim: 0, rank: 1 }) && !isHot(p, far));
+  // both robots finish
+  for (const which of ["bot", "rival"]) {
+    const st = botStory(p, which);
+    assert.ok(st.length && st.at(-1).g.found, `${which} solves ${p.word}`);
+    for (const x of st) assert.ok(!/undefined|NaN|null/.test(x.think + x.result), x.think);
+  }
+  rivals.push(p.rival.length); coaches.push(p.bot.length);
   // the computer's solve
   const story = botStory(p);
   assert.ok(story.length > 0 && story.length <= 70 || name === "d0", "has a sensible solve");
+  assert.ok(p.rival.length >= 1, "has a rival solve");
   assert.ok(story.at(-1).g.found && story.at(-1).g.word === p.word, "solve ends on the secret");
   assert.equal(new Set(story.map((x) => x.g.word)).size, story.length, "no repeated guesses");
   for (const x of story) assert.ok(x.think && x.result && !/undefined|NaN|null/.test(x.think + x.result), x.think);
-  console.log(name.padEnd(5), p.word.padEnd(12), `computer: ${story.length}`.padEnd(14), "hint:", h, "| nearest:", p.top.slice(1, 5).join(", "));
+  console.log(name.padEnd(5), p.word.padEnd(11), p.type, `coach ${story.length}`.padEnd(9), `rival ${p.rival.length}`.padEnd(9), "hint:", h.padEnd(11), "clue:", cw.padEnd(11), "| nearest:", p.top.slice(1, 4).join(", "));
 }
 console.log(`ok: ${checked} similarities (worst error ${worst.toFixed(3)} pts), ${posN} positions (worst error ${(posErr * 100).toFixed(1)}%)`);
 

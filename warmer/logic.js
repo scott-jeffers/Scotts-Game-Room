@@ -9,7 +9,8 @@
 
 export const SHARDS = 512;
 export const DIM = 300;
-export const TOP = 1000;
+export const TOP = 1000;   // exact list per secret
+export const HOT = 2000;   // the "hot zone": guesses closer than this get a 🔥 bar
 
 /** FNV-1a hash of the word → vector shard number. Must match shard() in tools/build.py. */
 export function shardOf(w) {
@@ -47,7 +48,7 @@ export function parsePuzzle(j) {
   const q = (j.q || []).map(([m, s]) => [m, s / 100]);
   return {
     word: [...j.w].reverse().join(""), top, sims: j.s.map((x) => x / 100), index, q,
-    total: q.length ? q[q.length - 1][0] + 1 : 0, bot: j.bot || [],
+    total: q.length ? q[q.length - 1][0] + 1 : 0, bot: j.bot || [], rival: j.rival || [], type: j.t || "",
     common: j.c ? [...j.c].map((x) => x === "1") : top.map(() => true),
   };
 }
@@ -81,6 +82,12 @@ export function posOf(p, g) {
   return q[q.length - 1][0];
 }
 
+/** Is this guess in the hot zone (top 2,000)? */
+export function isHot(p, g) {
+  const pos = posOf(p, g);
+  return g.found || (pos === null ? g.rank > 0 : pos < HOT);
+}
+
 /** "#1,234" / "#12k". */
 export function fmtPos(n) {
   return n < 10000 ? `#${n.toLocaleString("en-US")}` : `#${Math.round(n / 1000)}k`;
@@ -94,10 +101,10 @@ export function warmth(p, g) {
   if (pos <= 10) return { e: "🔥", t: "On fire" };
   if (pos <= 100) return { e: "🥵", t: "Hot" };
   if (pos <= 500) return { e: "😎", t: "Warm" };
-  if (pos < TOP) return { e: "🙂", t: "Warmish" };
-  if (pos < 2500) return { e: "😐", t: "Tepid" };
-  if (pos < 7500) return { e: "🌬️", t: "Cool" };
-  if (pos < 20000) return { e: "🥶", t: "Cold" };
+  if (pos < HOT) return { e: "🙂", t: "Warmish" };
+  if (pos < 5000) return { e: "😐", t: "Tepid" };
+  if (pos < 12000) return { e: "🌬️", t: "Cool" };
+  if (pos < 25000) return { e: "🥶", t: "Cold" };
   return { e: "🧊", t: "Freezing" };
 }
 
@@ -135,16 +142,45 @@ export function hintWord(p, guessed) {
  * A coaching tip for where the player is right now ("" if none). Text uses **word** for bold.
  */
 export function tip(p, guesses) {
+  const c = clues(p, guesses.length);
+  if (c.justUnlocked) return `🔓 New clue: the secret word ${c.justUnlocked.say}. Use it!`;
   if (!guesses.length) return "";
   const best = guesses.reduce((b, g) => (g.sim > b.sim ? g : b));
   const pos = posOf(p, best) ?? (best.rank ? TOP - best.rank : TOP * 5);
   const n = guesses.length;
   if (best.found) return "";
   if (pos <= 10) return `So close! Try other forms of **${best.word}** (plural, -ing, -er), opposites, and words that go with it.`;
-  if (pos < TOP) return `**${best.word}** is in the top 1,000. Every guess now should aim to beat ${fmtPos(pos)}: words close in meaning to your best ones.`;
+  if (pos < HOT) return `**${best.word}** is in the hot zone. Every guess now should aim to beat ${fmtPos(pos)}: words close in meaning to your best ones.`;
   if (n < 3) return `Try a few very different words first: an object, a feeling, an action, a place. Then see which is warmest.`;
   if (pos > 5000) return `Everything's still far away (best ${fmtPos(pos)}). Small score differences mean little down here, so try a totally different topic.`;
   return `**${best.word}** is your best lead (${fmtPos(pos)}). Try words related to it, and drop directions that came back cold.`;
+}
+
+/** Free clues that unlock as you guess (same for everyone, so the leaderboard stays fair). */
+export const CLUE_AT = [3, 6, 10, 15];
+
+/** Related word for the last clue: an everyday word around #300, never a form of the secret. */
+export function clueWord(p) {
+  for (let i = 300; i < TOP; i++) if (p.common?.[i] !== false && !sameFamily(p.top[i], p.word)) return p.top[i];
+  return p.top[300];
+}
+
+/**
+ * Clues for a game with n guesses so far.
+ * → { list: [{ at, label, value, say, open }], next: { at, label } | null, justUnlocked }
+ */
+export function clues(p, n) {
+  const type = { n: "noun", v: "verb", a: "adjective" }[p.type];
+  const typeSay = { n: "is a noun (a thing, person or place)", v: "is a verb (an action)", a: "is an adjective (it describes something)" }[p.type];
+  const all = [
+    type && { label: "Type", value: type, say: typeSay },
+    { label: "Letters", value: `${p.word.length} letters`, say: `has ${p.word.length} letters` },
+    { label: "Starts with", value: `starts with ${p.word[0].toUpperCase()}`, say: `starts with ${p.word[0].toUpperCase()}` },
+    { label: "Related", value: `near “${clueWord(p)}”`, say: `is related to **${clueWord(p)}** (about ${fmtPos(p.index.get(clueWord(p)) ?? 300)})` },
+  ].filter(Boolean);
+  const list = all.map((c, i) => ({ ...c, at: CLUE_AT[i + (type ? 0 : 1)], open: n >= CLUE_AT[i + (type ? 0 : 1)] }));
+  const next = list.find((c) => !c.open) || null;
+  return { list, next: next && { at: next.at, label: next.label }, justUnlocked: list.find((c) => c.at === n) || null };
 }
 
 /** Day number (0-based) since the first Warmer, from two YYYY-MM-DD dates. */
@@ -176,8 +212,8 @@ export function makeLoader(base, fetchBuf, fetchJSON) {
  * kind: p opening probe · r fresh topic when stuck · n near its best · b fits its two best.
  * Returns [] for older data files without a solve.
  */
-export function botStory(p) {
-  const steps = p.bot || [];
+export function botStory(p, which = "bot") {
+  const steps = p[which] || [];
   const out = [];
   const byWord = new Map();
   let best = null, hot = false, lastKey = "";
@@ -201,7 +237,7 @@ export function botStory(p) {
       if (out.length && out[out.length - 1].kind === "p") {
         think = `**${r1}** scored best of my opening guesses (${at(b1)}). I'll follow it: what means something close to **${r1}**? Try **${w}**.`;
       } else if (family) {
-        think = `**${r1}** is in the top 1,000, and hot words come in families, so try another form of it: **${w}**.`;
+        think = `**${r1}** is very close, and hot words come in families, so try another form of it: **${w}**.`;
       } else if (r === "n") {
         think = key === lastKey ? `**${r1}** is still my best. Another word near it: **${w}**.`
           : `New best is **${r1}** (${at(b1)}). Look around that word: **${w}**.`;
@@ -215,13 +251,13 @@ export function botStory(p) {
     const pos = posOf(p, g);
     let result;
     if (g.found) result = `🎯 Got it! The word is **${w}**.`;
-    else if (g.rank && !hot) result = `🔥 Into the top 1,000 at ${fmtPos(pos)}! From here every step is measured exactly.`;
+    else if (isHot(p, g) && !hot) result = `🔥 Into the hot zone at ${fmtPos(pos)}! Now every step closer counts.`;
     else if (!best) result = `First clue: ${at(g)}. On its own that means little. I need something to compare it with.`;
     else if (r === "p" || r === "r") result = sim > best.sim ? `⬆️ Warmest topic so far (${pos === null ? fx(sim) : fmtPos(pos)}).` : `Not this topic either. **${best.word}** is still warmer.`;
     else if (sim > best.sim) result = `⬆️ Warmer! New best${pos === null ? "" : `: ${fmtPos(posOf(p, best))} → ${fmtPos(pos)}`}.`;
     else if (sim > best.sim - 5) result = `↔️ About as warm as my best. A clue, but not a step forward.`;
     else result = `⬇️ Colder. That's a clue too: steer away from words like **${w}**.`;
-    if (g.rank) hot = true;
+    if (isHot(p, g)) hot = true;
     if (!best || sim > best.sim) best = g;
     byWord.set(w, g);
     out.push({ g, kind: r, think, result, family, skipped: sk ? { word: sk, cold: cw } : null });

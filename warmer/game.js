@@ -1,6 +1,6 @@
 // Warmer: hub (Daily + Practice), game screen, result + daily leaderboard. Firebase only for the leaderboard.
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
-import { makeLoader, clean, score, warmth, posOf, fmtPos, tip, hintWord, dayNumber, byCloseness, botStory, TOP } from "./logic.js";
+import { makeLoader, clean, score, warmth, posOf, fmtPos, tip, clues, isHot, hintWord, dayNumber, byCloseness, botStory, TOP, HOT } from "./logic.js";
 
 const app = document.getElementById("app");
 const L = makeLoader(new URL("data/", import.meta.url).href,
@@ -10,19 +10,21 @@ const L = makeLoader(new URL("data/", import.meta.url).href,
 const NAME_KEY = "sgr:name";
 const STATS_KEY = "warmer:stats";
 const DAY_KEY = (d) => `warmer:day:${d}`;
-const PRACTICE_KEY = "warmer:practice";
+const PRACTICE_KEY = (level) => `warmer:practice:${level}`;
+const PRACTICE = { easy: { prefix: "e", count: "easy", title: "🎲 Easy practice" }, hard: { prefix: "p", count: "practice", title: "🧠 Hard practice" } };
 
 const RULES = `<h2>🌡️ How to play Warmer</h2>
 <ul>
   <li>Find the secret word. Every guess tells you how close its <b>meaning</b> is.</li>
   <li><b>Similarity</b> runs up to 100. Words that show up in the same kind of sentences score high: <i>coffee</i> and <i>tea</i> are close, <i>coffee</i> and <i>tractor</i> aren't.</li>
   <li><b>Position</b> says where your word ranks among all 54,000 words by closeness to the secret: <b>#1</b> is the very closest word. Scores vary from word to word, so position is the better guide.</li>
-  <li>Inside the <b>top 1,000</b> you get a 🔥 bar and an exact position. Outside it: 😐 Tepid (to #2,500) · 🌬️ Cool (to #7,500) · 🥶 Cold (to #20,000) · 🧊 Freezing.</li>
+  <li>Inside the <b>hot zone</b> (the top 2,000) you get a 🔥 bar. Outside it: 😐 Tepid (to #5,000) · 🌬️ Cool (to #12,000) · 🥶 Cold (to #25,000) · 🧊 Freezing.</li>
+  <li><b>🔓 Free clues</b> unlock as you go, the same for everyone: the word type after 3 guesses, its length after 6, the first letter after 10, and a related word after 15.</li>
   <li><b>Low scores are noisy.</b> Below the top few thousand, a 9 vs a 6 means little. If everything's cold, jump to a totally different topic instead of fine-tuning.</li>
   <li>The secret is a plain English word (a noun, verb or adjective). Similar isn't the same as synonym: opposites, related things and other forms of the word (plurals, -ing) often score high.</li>
-  <li>The 🧭 line under the box gives a tip for where you are. <b>💡 Hint</b> gives a word closer than your best (your first hint lands just inside the top 1,000). <b>🏳️ Give up</b> shows the answer.</li>
-  <li>After a game, <b>🤖 watch the computer solve it</b>. It explains every guess, which is a good way to pick up a strategy.</li>
-  <li><b>📅 Daily:</b> same word for everyone. Fewest guesses tops the leaderboard. <b>🎲 Practice:</b> as many as you like.</li>
+  <li>The 🧭 line under the box gives a tip for where you are. <b>💡 Hint</b> gives a word closer than your best (your first lands around #800). <b>🏳️ Give up</b> shows the answer.</li>
+  <li><b>🤖 Beat the Rival:</b> a computer player solves every word too, at about the pace of a good human. After a game, watch the <b>Coach</b> (the computer at its best) solve it. It explains every guess, which is a good way to pick up a strategy.</li>
+  <li><b>📅 Daily:</b> an everyday thing, the same for everyone. Fewest guesses tops the leaderboard. <b>🎲 Practice:</b> Easy (everyday things) or Hard (any word, abstract ones too), as many as you like.</li>
 </ul>
 <p class="muted small">Inspired by Semantle. Closeness comes from Google's word2vec model, trained on news articles, so it reflects how words are used — and it can be odd.</p>`;
 
@@ -93,16 +95,18 @@ async function showHub() {
         <div><b>${stats.bestStreak || 0}</b><span>best streak</span></div>
         <div><b>${avg}</b><span>avg guesses</span></div>
       </div>
-      <button class="big" id="practice">🎲 Practice word</button>
+      <div class="row2 wm-prac"><button class="big" id="practice-easy">🎲 Easy practice</button><button class="big" id="practice-hard">🧠 Hard practice</button></div>
       <button class="big ghost" id="rules">How to play</button>
       <h3>🏆 Today's leaderboard</h3>
       <div id="board"><p class="muted small">Loading…</p></div>
       <p class="muted small center" id="yday"></p>
     </main>`;
   app.querySelector("#daily").onclick = () => startDaily();
-  app.querySelector("#practice").onclick = () => startPractice();
+  app.querySelector("#practice-easy").onclick = () => startPractice("easy");
+  app.querySelector("#practice-hard").onclick = () => startPractice("hard");
   app.querySelector("#rules").onclick = () => modal(RULES);
-  renderBoard(today, app.querySelector("#board"));
+  L.puzzle(dailyName(m, today)).then((p) => p.rival.length).catch(() => 0)
+    .then((rival) => renderBoard(today, app.querySelector("#board"), rival));
   tickNextIn();
   if (yName) L.puzzle(yName).then((p) => { const el = app.querySelector("#yday"); if (el) el.innerHTML = `Yesterday's word was <b>${esc(p.word)}</b>.`; }).catch(() => {});
 }
@@ -128,22 +132,27 @@ let fb = null;
 const firebase = () => (fb ||= import("../shared/firebase.js").then(async (m) => ({ ...m, user: await m.getUser() })));
 const boardPath = (date) => `lobbies/warmer-daily/d-${date}/players`;
 
-async function renderBoard(date, el) {
+async function renderBoard(date, el, rival = 0) {
   if (!el) return;
+  const rivalRow = rival ? [{ uid: "rival", name: "🤖 Rival", guesses: rival, hints: 0, at: 0, bot: true }] : [];
+  const score = (r) => r.guesses + (r.hints || 0) * 5;
   try {
     const f = await firebase();
     const snap = await f.get(f.ref(f.db, boardPath(date)));
-    const rows = Object.entries(snap.val() || {}).map(([uid, v]) => ({ uid, ...v }))
-      .filter((r) => typeof r.guesses === "number")
-      .sort((a, b) => a.guesses + (a.hints || 0) * 5 - (b.guesses + (b.hints || 0) * 5) || a.at - b.at);
-    if (!rows.length) { el.innerHTML = `<p class="muted small">Nobody has solved it yet today. Be the first!</p>`; return; }
-    el.innerHTML = `<ol class="wm-board">${rows.slice(0, 15).map((r, i) => `
-      <li class="${r.uid === f.user.uid ? "me" : ""}">
-        <span class="rank">${["🥇", "🥈", "🥉"][i] || i + 1}</span>
+    const people = Object.entries(snap.val() || {}).map(([uid, v]) => ({ uid, ...v }))
+      .filter((r) => typeof r.guesses === "number");
+    const rows = [...people, ...rivalRow].sort((a, b) => score(a) - score(b) || a.at - b.at);
+    if (!people.length) {
+      el.innerHTML = `<p class="muted small">Nobody has solved it yet today. Be the first!${rival ? ` The 🤖 Rival needed <b>${rival}</b>.` : ""}</p>`; return;
+    }
+    let place = 0;
+    el.innerHTML = `<ol class="wm-board">${rows.slice(0, 16).map((r) => `
+      <li class="${r.uid === f.user.uid ? "me" : ""} ${r.bot ? "bot" : ""}">
+        <span class="rank">${r.bot ? "" : (++place, ["🥇", "🥈", "🥉"][place - 1] || place)}</span>
         <span class="who">${esc(r.name || "Someone")}</span>
         <span class="h">${r.hints ? "💡".repeat(Math.min(r.hints, 3)) + (r.hints > 3 ? "+" : "") : ""}</span>
         <b>${r.guesses}</b></li>`).join("")}</ol>
-      <p class="muted small">Ranked by guesses; each hint counts as 5.</p>`;
+      <p class="muted small">Ranked by guesses; each hint counts as 5. The 🤖 Rival is a computer player to beat.</p>`;
   } catch (e) {
     console.warn(e);
     el.innerHTML = `<p class="muted small">Leaderboard is offline right now.</p>`;
@@ -187,18 +196,21 @@ async function startDaily() {
   load("daily", dailyName(m, date), DAY_KEY(date), { date, no: dailyNo(m, date) });
 }
 
-async function startPractice(fresh = false) {
+async function startPractice(level = "easy", fresh = false) {
   const m = await meta().catch(showError);
   if (!m) return;
-  let cur = loadJSON(PRACTICE_KEY, null);
+  const P = PRACTICE[level];
+  const key = PRACTICE_KEY(level), playedKey = `warmer:played:${level}`;
+  let cur = loadJSON(key, null);
   if (fresh || !cur || cur.done) {
-    const played = new Set(loadJSON("warmer:practice-played", []));
-    const left = Array.from({ length: m.practice }, (_, i) => `p${i}`).filter((n) => !played.has(n));
-    const pool = left.length ? left : Array.from({ length: m.practice }, (_, i) => `p${i}`);
+    const all = Array.from({ length: m[P.count] || 0 }, (_, i) => `${P.prefix}${i}`);
+    const played = new Set(loadJSON(playedKey, []));
+    const left = all.filter((n) => !played.has(n));
+    const pool = left.length ? left : all;
     cur = { name: pool[(Math.random() * pool.length) | 0], guesses: [], hints: 0, done: null };
-    saveJSON(PRACTICE_KEY, cur);
+    saveJSON(key, cur);
   }
-  load("practice", cur.name, PRACTICE_KEY);
+  load("practice", cur.name, key, { level, playedKey });
 }
 
 const save = () => saveJSON(G.key, G.st);
@@ -206,19 +218,20 @@ const save = () => saveJSON(G.key, G.st);
 function renderGame(last = null, msg = "") {
   document.body.classList.add("in-game");
   const { p, st } = G;
-  const title = G.mode === "daily" ? `📅 Daily #${G.no}` : "🎲 Practice";
+  const title = G.mode === "daily" ? `📅 Daily #${G.no}` : PRACTICE[G.level].title;
   document.title = `${title.replace(/^\S+ /, "")} · Warmer`;
   const sorted = [...st.guesses].sort(byCloseness);
   const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[st.guesses.length - 1];
   const best = sorted[0];
   app.innerHTML = `${header(title)}
     <main class="wm-game">
-      <p class="wm-scale muted small">Scores today: #1 is <b>${f2(p.sims[1])}</b> · #10 is <b>${f2(p.sims[10])}</b> · #1,000 is <b>${f2(p.sims[TOP - 1])}</b></p>
+      <p class="wm-scale muted small">${G.mode === "daily" ? "Scores today" : "Scores for this word"}: #1 is <b>${f2(p.sims[1])}</b> · #10 is <b>${f2(p.sims[10])}</b> · #1,000 is <b>${f2(p.sims[TOP - 1])}</b></p>
       <form class="wm-form" autocomplete="off">
         <input id="guess" placeholder="${st.guesses.length ? "Another word…" : "Type any word…"}" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30">
         <button class="primary" type="submit">Guess</button>
       </form>
       <p class="wm-msg ${msg ? "" : "hide"}">${msg}</p>
+      ${cluesRow(p, st.guesses.length)}
       ${!msg && tip(p, st.guesses) ? `<p class="wm-tip">🧭 ${md(tip(p, st.guesses))}</p>` : ""}
       ${lastG ? `<div class="wm-last"><div class="muted small">Latest guess</div>${row(lastG, true)}</div>` : ""}
       ${st.guesses.length ? `
@@ -241,14 +254,21 @@ function renderGame(last = null, msg = "") {
   if (!matchMedia("(pointer: coarse)").matches || st.guesses.length) input.focus({ preventScroll: true });
 }
 
+function cluesRow(p, n) {
+  const c = clues(p, n);
+  const open = c.list.filter((x) => x.open);
+  return `<div class="wm-clues"><span class="k">🔓</span>${open.map((x) => `<span class="clue">${esc(x.value)}</span>`).join("")}${
+    c.next ? `<span class="clue locked">🔒 ${esc(c.next.label.toLowerCase())} at ${c.next.at} guesses</span>` : ""}</div>`;
+}
+
 const posLabel = (g) => { if (g.found) return "found"; const pos = posOf(G.p, g); return pos === null ? f2(g.sim) : fmtPos(pos); };
 
 function row(g, isLast) {
   const w = warmth(G.p, g);
   const close = g.found ? `<span class="wm-bar"><i style="width:100%"></i></span><span class="wm-rank">🎯</span>`
-    : g.rank ? `<span class="wm-bar"><i style="width:${Math.max(4, g.rank / 10)}%"></i></span><span class="wm-rank" title="${w.t}">${w.e} ${posLabel(g)}</span>`
+    : isHot(G.p, g) ? `<span class="wm-bar"><i style="width:${Math.max(4, 100 - (posOf(G.p, g) ?? HOT) / HOT * 100)}%"></i></span><span class="wm-rank" title="${w.t}">${w.e} ${posLabel(g)}</span>`
     : `<span class="wm-temp" title="${w.t}">${w.e} <span class="lbl">${w.t}</span> <small>${posLabel(g)}</small></span>`;
-  return `<div class="wm-row ${isLast ? "last" : ""} ${g.rank ? "hot" : ""} ${g.found ? "found" : ""}">
+  return `<div class="wm-row ${isLast ? "last" : ""} ${isHot(G.p, g) ? "hot" : ""} ${g.found ? "found" : ""}">
     <span class="n">${g.n}</span><span class="w">${esc(g.word)}${g.hint ? " 💡" : ""}</span>
     <span class="s">${f2(g.sim)}</span><span class="c">${close}</span></div>`;
 }
@@ -270,6 +290,7 @@ async function guess(raw, hint = false) {
     if (hint) G.st.hints = (G.st.hints || 0) + 1;
     if (g.found) return win();
     save();
+    if (clues(G.p, G.st.guesses.length).justUnlocked) sfx.score();
     if (g.rank >= 990) { sfx.big(); toast(`🔥 ${posLabel(g)}! So close!`, "gold"); }
     else if (g.rank) sfx.score();
     else sfx.tap();
@@ -304,8 +325,8 @@ function win() {
 
 function finish() {
   if (G.mode === "practice") {
-    const played = new Set(loadJSON("warmer:practice-played", []));
-    played.add(G.name); saveJSON("warmer:practice-played", [...played]);
+    const played = new Set(loadJSON(G.playedKey, []));
+    played.add(G.name); saveJSON(G.playedKey, [...played]);
     return;
   }
   const stats = loadJSON(STATS_KEY, {});
@@ -333,12 +354,17 @@ function showResult() {
   const n = st.guesses.length;
   const daily = G.mode === "daily";
   const name = localStorage.getItem(NAME_KEY) || "";
-  const firstHot = st.guesses.find((g) => g.rank);
-  app.innerHTML = `${header(daily ? `📅 Daily #${G.no}` : "🎲 Practice")}
+  const firstHot = st.guesses.find((g) => isHot(p, g));
+  const rival = p.rival.length;
+  const vsRival = !rival ? "" : !won ? `The 🤖 Rival needed <b>${rival}</b> guesses.`
+    : n < rival ? `🏆 You beat the 🤖 Rival (<b>${rival}</b> guesses)!` : n === rival ? `🤝 Tied with the 🤖 Rival (${rival}).`
+    : `The 🤖 Rival got it in <b>${rival}</b>. Get it next time!`;
+  app.innerHTML = `${header(daily ? `📅 Daily #${G.no}` : PRACTICE[G.level].title)}
     <main class="card result wm-result">
       <h2>${won ? (n <= 15 ? "🤯 Incredible!" : n <= 50 ? "🔥 Nailed it!" : "🎉 Got it!") : "🏳️ The word was…"}</h2>
       <div class="wm-word">${esc(p.word)}</div>
-      <p class="muted">${won ? `Found in <b>${n}</b> guess${n === 1 ? "" : "es"}${st.hints ? ` with ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `after ${n} guess${n === 1 ? "" : "es"}`}${firstHot ? ` · first top-1000 word on guess ${firstHot.n}` : ""}</p>
+      <p class="muted">${won ? `Found in <b>${n}</b> guess${n === 1 ? "" : "es"}${st.hints ? ` with ${st.hints} hint${st.hints > 1 ? "s" : ""}` : ""}` : `after ${n} guess${n === 1 ? "" : "es"}`}${firstHot ? ` · into the hot zone on guess ${firstHot.n}` : ""}</p>
+      ${vsRival ? `<p class="wm-vs">${vsRival}</p>` : ""}
       <h3>Closest words</h3>
       <p class="wm-near">${p.top.slice(1, 21).map((w) => `<span>${esc(w)}</span>`).join("")}</p>
       ${daily ? `
@@ -350,21 +376,22 @@ function showResult() {
         <h3>🏆 Today's leaderboard</h3>
         <div id="board"><p class="muted small">Loading…</p></div>
         <div class="row2"><button id="practice">🎲 Practice word</button><button id="home">Warmer home</button></div>`
-      : `<button class="primary big" id="again">🎲 Another word</button>
+      : `<button class="primary big" id="again">${PRACTICE[G.level].title.split(" ")[0]} Another word</button>
          <button class="big ghost" id="home">Warmer home</button>`}
-      ${p.bot.length ? `<button class="big wm-watch-btn" id="watch">🤖 Watch the computer solve it</button>
-      <p class="muted small wm-watch-sub">It sees only the scores, like you, and explains each guess.</p>` : ""}
+      ${p.bot.length ? `<button class="big wm-watch-btn" id="watch">🎓 Watch the Coach solve it</button>
+      <p class="muted small wm-watch-sub">The computer at its best. It sees only the scores, like you, and explains each guess.${rival ? ` Or <a href="#" id="watch-rival">watch the 🤖 Rival</a> (${rival} guesses).` : ""}</p>` : ""}
       <details class="wm-yours"><summary>Your guesses</summary>
         <div class="wm-list">${[...st.guesses].sort(byCloseness).map((g) => row(g, false)).join("")}</div>
       </details>
     </main>`;
   app.querySelector("#home").onclick = showHub;
-  app.querySelector("#watch")?.addEventListener("click", () => watch());
-  if (!daily) { app.querySelector("#again").onclick = () => startPractice(true); return; }
-  app.querySelector("#practice").onclick = () => startPractice();
+  app.querySelector("#watch")?.addEventListener("click", () => watch("bot"));
+  app.querySelector("#watch-rival")?.addEventListener("click", (e) => { e.preventDefault(); watch("rival"); });
+  if (!daily) { app.querySelector("#again").onclick = () => startPractice(G.level, true); return; }
+  app.querySelector("#practice").onclick = () => startPractice("easy");
   const boardEl = app.querySelector("#board");
-  const post = () => submitScore(G.date, st).then(() => renderBoard(G.date, boardEl));
-  if (won && name) post(); else renderBoard(G.date, boardEl);
+  const post = () => submitScore(G.date, st).then(() => renderBoard(G.date, boardEl, rival));
+  if (won && name) post(); else renderBoard(G.date, boardEl, rival);
   if (!won) return;
   app.querySelector("#savename").onclick = () => {
     const v = app.querySelector("#name").value.trim().slice(0, 20);
@@ -381,13 +408,14 @@ function showResult() {
 function md(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"); }
 const SPEEDS = [1, 2, 4];
 
-function watch() {
-  const story = botStory(G.p);
+function watch(which = "bot") {
+  const story = botStory(G.p, which);
+  const who = which === "rival" ? "🤖 Rival" : "🎓 Coach";
   const W = { i: 0, paused: false, speed: Number(localStorage.getItem("warmer:watch-speed")) || 1, phase: "think", token: {} };
   document.body.classList.add("in-game");
-  app.innerHTML = `${header("🤖 Computer's turn")}
+  app.innerHTML = `${header(`${who}'s turn`)}
     <main class="wm-game wm-watch">
-      <div class="wm-think"><span class="bot">🤖</span><div><p id="think"></p><p id="said" class="said"></p></div></div>
+      <div class="wm-think"><span class="bot">${which === "rival" ? "🤖" : "🎓"}</span><div><p id="think"></p><p id="said" class="said"></p></div></div>
       <div class="wm-last hide" id="lastbox"><div class="muted small">Latest guess</div><div id="lastrow"></div></div>
       <div class="wm-head"><span>#</span><span>Word</span><span>Score</span><span>Closeness</span></div>
       <div class="wm-list" id="wlist"></div>
@@ -435,7 +463,7 @@ function watch() {
     const probes = story.filter((s) => s.kind === "p").length;
     const firstLead = story.find((s) => s.kind !== "p");
     const skips = story.filter((s) => s.skipped);
-    const firstHot = story.find((s) => s.g.rank);
+    const firstHot = story.find((s) => isHot(G.p, s.g));
     const reprobes = story.filter((s) => s.kind === "r");
     const fams = story.filter((s) => s.family);
     const you = G.st.done === "won" ? G.st.guesses.length : null;
@@ -445,18 +473,18 @@ function watch() {
       skips.length ? `<b>Cold words are clues too.</b> ${skips.length} time${skips.length > 1 ? "s" : ""} it skipped an obvious next word (like <b>${esc(skips[0].skipped.word)}</b>) because it resembled a guess that scored low (<b>${esc(skips[0].skipped.cold)}</b>).`
         : `<b>Cold words are clues too.</b> When a guess came back colder, it stopped exploring in that direction.`,
       reprobes.length ? `<b>Stuck? Change topic.</b> When it circled far from the secret for a while, it tried something new (<b>${esc(reprobes[0].g.word)}</b>) instead of fine-tuning low scores.` : "",
-      firstHot ? `<b>Zero in with position.</b> It reached the top 1,000 on guess ${firstHot.g.n}. After that, every guess aimed to beat its best position.` : "",
-      fams.length ? `<b>Hot words come in families.</b> Once it was in the top 1,000, it tried other forms of its best word (like <b>${esc(fams[0].g.word)}</b>).` : "",
+      firstHot ? `<b>Zero in with position.</b> It reached the hot zone on guess ${firstHot.g.n}. After that, every guess aimed to beat its best position.` : "",
+      fams.length ? `<b>Hot words come in families.</b> Once it was very close, it tried other forms of its best word (like <b>${esc(fams[0].g.word)}</b>).` : "",
     ];
     app.querySelector(".wm-think").outerHTML = `<section class="wm-summary card">
-      <h2>🤖 Solved in ${story.length}</h2>
-      <p class="muted">${you ? `You: <b>${you}</b> · Computer: <b>${story.length}</b>${you < story.length ? " · you beat it! 🏆" : you === story.length ? " · a tie!" : ""}` : `The word was <b>${esc(G.p.word)}</b>.`}</p>
+      <h2>${who} solved it in ${story.length}</h2>
+      <p class="muted">${you ? `You: <b>${you}</b> · ${which === "rival" ? "Rival" : "Coach"}: <b>${story.length}</b>${you < story.length ? " · you beat it! 🏆" : you === story.length ? " · a tie!" : ""}` : `The word was <b>${esc(G.p.word)}</b>.`}</p>
       <ol class="wm-lessons">${lessons.filter(Boolean).map((l) => `<li>${l}</li>`).join("")}</ol>
       <div class="row2"><button id="wagain">▶ Watch again</button><button class="primary" id="wback">Back to results</button></div>
     </section>`;
     app.querySelector("#lastbox").classList.add("hide");
     app.querySelector(".wm-actions").classList.add("hide");
-    app.querySelector("#wagain").onclick = () => watch();
+    app.querySelector("#wagain").onclick = () => watch(which);
     app.querySelector("#wback").onclick = () => { W.token = {}; showResult(); };
   };
   $("#wpause").onclick = () => {
@@ -480,7 +508,8 @@ async function share() {
   const marks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((st.guesses.length - 1) * f)))]
     .map((i) => st.guesses.slice(0, i + 1).reduce((b, g) => (g.sim > b.sim ? g : b)))
     .map((g) => warmth(G.p, g).e).join(" → ");
-  const text = `🌡️ Warmer #${G.no} · solved in ${st.guesses.length}${st.hints ? ` (${st.hints}💡)` : ""}\n${marks}`;
+  const r = G.p.rival.length;
+  const text = `🌡️ Warmer #${G.no} · solved in ${st.guesses.length}${st.hints ? ` (${st.hints}💡)` : ""}${r ? ` · 🤖 Rival: ${r}${st.guesses.length < r ? " 🏆" : ""}` : ""}\n${marks}`;
   const url = new URL("./", location.href).href;
   try {
     if (navigator.share) await navigator.share({ text, url });

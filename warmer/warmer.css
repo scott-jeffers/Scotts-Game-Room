@@ -101,3 +101,13 @@
 .wm-tip b { color: var(--text); }
 .wm-temp small { color: var(--muted); font-size: .75rem; margin-left: .15rem; }
 @media (max-width: 420px) { .wm-temp .lbl { display: none; } }
+
+/* ---------- clues, rival ---------- */
+.wm-clues { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; font-size: .8rem; }
+.wm-clues .k { font-size: .9rem; }
+.wm-clues .clue { background: #ffc1452a; border: 1px solid #ffc14566; color: #ffe2a3; border-radius: 99px; padding: .08rem .55rem; font-weight: 600; }
+.wm-clues .clue.locked { background: transparent; border-style: dashed; border-color: var(--line); color: var(--muted); font-weight: 400; }
+.wm-vs { margin: .2rem 0 0; font-weight: 600; }
+.wm-board li.bot { opacity: .85; font-style: italic; background: #3d8bfd12; border-radius: 10px; }
+.wm-prac { margin-top: .6rem; }
+.wm-prac button { font-size: 1rem; }
