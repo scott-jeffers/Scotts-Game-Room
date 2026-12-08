@@ -1,6 +1,6 @@
 // Warmer: hub (Daily + Practice), game screen, result + daily leaderboard. Firebase only for the leaderboard.
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
-import { makeLoader, clean, score, warmth, posOf, fmtPos, tip, clues, isHot, hintWord, dayNumber, byCloseness, botStory, TOP, HOT } from "./logic.js";
+import { makeLoader, clean, score, warmth, posOf, fmtPos, tip, clues, isHot, dayNumber, byCloseness, botStory, TOP, HOT } from "./logic.js";
 
 const app = document.getElementById("app");
 const L = makeLoader(new URL("data/", import.meta.url).href,
@@ -18,10 +18,10 @@ const RULES = `<h2>How to play Warmer</h2>
   <li>Find the secret word. Every guess tells you how close its <b>meaning</b> is.</li>
   <li><b>Position</b> ranks your word among all 54,000 by closeness to the secret. <b>#1</b> is the closest word there is.</li>
   <li>Every guess is colored by how close it is, from ice blue (far) to ember red (very close). Your guesses line up closest first.</li>
-  <li><b>Free clues</b> unlock as you guess, the same for everyone: word type after 2 guesses, length after 4, first letter after 6, a related word after 9, then one more letter every 3 guesses.</li>
+  <li><b>Free clues</b> unlock as you guess, like 20 Questions, the same for everyone: what sort of thing it is after 2 guesses, what kind after 5, its length after 8, the first letter after 11, the dictionary definition after 15, then one more letter every 3 guesses.</li>
   <li><b>Far scores are noisy.</b> If everything is blue, jump to a totally different topic instead of fine-tuning.</li>
   <li>Opposites, related things and other forms of the word (plurals, -ing) often score high. Similar isn't the same as synonym.</li>
-  <li><b>Hint</b> gives you a word closer than your best (each hint counts as 5 guesses on the leaderboard). <b>Give up</b> shows the answer.</li>
+  <li><b>Hint</b> reveals the next clue right away (each hint counts as 5 guesses on the leaderboard). <b>Give up</b> shows the answer.</li>
   <li><b>The Rival</b> is a computer player at about the pace of a good human. Beat it. After a game, watch <b>the Coach</b>, the computer at its best, solve the word and explain every guess.</li>
   <li><b>Daily</b> is an everyday thing, the same for everyone. <b>Practice</b> as much as you like: Easy (everyday things) or Hard (any word).</li>
 </ul>
@@ -271,7 +271,7 @@ const save = () => saveJSON(G.key, G.st);
 // box ever changes size and the box never moves when you guess or when the phone keyboard opens.
 // Everything that grows (messages, tips, your guesses as colored pills) lives below it. The page is
 // built once per word and updated in place, so the text box and the keyboard stay put.
-function renderGame(last = null, msg = "") {
+function renderGame(last = null, msg = "", note = "") {
   document.body.classList.remove("in-game");
   const { p, st } = G;
   if (app.dataset.screen !== `game:${G.name}` || !app.querySelector("#guess")) buildGame();
@@ -279,15 +279,21 @@ function renderGame(last = null, msg = "") {
   const sorted = [...st.guesses].sort(byCloseness);
   const lastG = last ? st.guesses.find((g) => g.word === last) : st.guesses[n - 1];
   const best = sorted[0];
-  const t = tip(p, st.guesses);
+  const h = st.hints || 0;
+  const t = tip(p, st.guesses, h);
+  const c = clues(p, n, h);
   const $ = (q) => app.querySelector(q);
   $("#wcard").innerHTML = card(lastG);
   $("#wcard").style.cssText = lastG ? `--h:${heatColor(heatT(lastG))}` : "";
   $("#wcard").classList.toggle("cold", !!lastG && heatT(lastG) < 0.5);
   $("#wcard").classList.toggle("empty", !lastG);
-  $("#wclue").innerHTML = clueRow(p, n);
+  $("#wclue").innerHTML = clueRow(p, n, c);
+  $("#wdef").innerHTML = c.def ? `<b>Definition:</b> ${esc(c.def)}` : c.related ? `<b>Related word:</b> ${esc(c.related)}` : "";
+  const hintBtn = $("#hint");
+  hintBtn.disabled = !c.next && c.open >= c.list.length;
+  hintBtn.textContent = hintBtn.disabled ? "No more clues" : "Hint";
   $("#wcount").innerHTML = !n ? "" : `${plural(n, "guess")}${best ? ` · best <b style="color:${heatColor(heatT(best))}">${esc(best.word)}</b> ${posLabel(best)}` : ""}`;
-  $("#wmsg").innerHTML = msg ? `<span class="warn">${msg}</span>` : t ? md(t) : "";
+  $("#wmsg").innerHTML = msg ? `<span class="warn">${msg}</span>` : note ? md(note) : t ? md(t) : "";
   const list = $("#wlist");
   list.classList.toggle("wm-empty", !n);
   list.innerHTML = n ? sorted.map((g) => pill(g, lastG && g.word === lastG.word)).join("")
@@ -308,8 +314,9 @@ function buildGame() {
         <button type="submit">Guess</button>
       </form>
       <div class="wm-under"><span id="wcount"></span>
-        <span class="wm-acts"><button type="button" class="wm-link" id="hint">Hint</button><button type="button" class="wm-link" id="giveup">Give up</button></span>
+        <span class="wm-acts"><button type="button" class="wm-link" id="hint" title="Reveal the next clue now (counts as 5 guesses on the leaderboard)">Hint</button><button type="button" class="wm-link" id="giveup">Give up</button></span>
       </div>
+      <p class="wm-note wm-def" id="wdef"></p>
       <p class="wm-note" id="wmsg"></p>
       <div class="wm-pills" id="wlist" aria-label="Your guesses, closest first"></div>
     </main>`;
@@ -328,15 +335,14 @@ function card(g) {
 }
 
 /** Clue row: letter tiles (or placeholders) and one short line. Fixed height from the start. */
-function clueRow(p, n) {
-  const c = clues(p, n);
+function clueRow(p, n, c) {
   const tiles = c.length
     ? [...p.word.toUpperCase()].map((ch, i) => `<i class="${i < c.letters ? "on" : ""}">${i < c.letters ? ch : ""}</i>`).join("")
     : `<i></i><i></i><i></i><i class="q">?</i><i></i><i></i>`;
-  const bits = [c.type, c.related ? `near ${esc(c.related)}` : ""].filter(Boolean);
-  const next = c.next ? (n < c.list[0].at ? `first clue in ${plural(c.next.at - n, "guess")}` : `next clue in ${c.next.at - n}`) : "";
+  const what = c.kindText || c.cat;
+  const next = c.next ? (c.open === 0 ? `first clue in ${plural(c.next.inGuesses, "guess")}` : `next clue in ${c.next.inGuesses}`) : "";
   return `<div class="wm-tiles ${c.length ? "" : "unknown"}" aria-label="${c.length ? `${c.length} letters${c.letters ? `, starts with ${p.word.slice(0, c.letters).toUpperCase()}` : ""}` : "Length not revealed yet"}">${tiles}</div>
-    <p>${[...bits, next].filter(Boolean).join(" · ") || "&nbsp;"}</p>`;
+    <p title="${esc([c.cat, c.kindText].filter(Boolean).join(" · "))}">${what ? `<b>${esc(what)}</b>` : ""}${what && next ? " · " : ""}${next}</p>`;
 }
 
 /** A guess as a pill, colored by heat. */
@@ -355,7 +361,7 @@ function row(g, isLast, extra = "") {
 }
 
 let busy = false;
-async function guess(raw, hint = false) {
+async function guess(raw) {
   if (busy || G.st.done) return;
   const w = clean(raw);
   const input = app.querySelector("#guess");
@@ -368,12 +374,11 @@ async function guess(raw, hint = false) {
     const s = score(G.p, w, vec, G.target);
     if (!s) { buzz(); sfx.zero(); input?.select(); return renderGame(null, `<b>${esc(w)}</b> isn't in Warmer's word list. Try a plain dictionary word (no names).`); }
     if (input) input.value = "";
-    const g = { ...s, n: G.st.guesses.length + 1, ...(hint ? { hint: 1 } : {}) };
+    const g = { ...s, n: G.st.guesses.length + 1 };
     G.st.guesses.push(g);
-    if (hint) G.st.hints = (G.st.hints || 0) + 1;
     if (g.found) return win();
     save();
-    if (clues(G.p, G.st.guesses.length).justUnlocked) sfx.score();
+    if (clues(G.p, G.st.guesses.length, G.st.hints || 0).justUnlocked) sfx.score();
     if (g.rank >= 990) sfx.big();
     else if (g.rank) sfx.score();
     else sfx.tap();
@@ -384,10 +389,16 @@ async function guess(raw, hint = false) {
   } finally { busy = false; }
 }
 
+/** Hint: reveal the next clue now. Counts as 5 guesses on the daily leaderboard. */
 function useHint() {
-  const w = hintWord(G.p, G.st.guesses);
-  if (!w) return;
-  guess(w, true);
+  if (G.st.done) return;
+  const before = clues(G.p, G.st.guesses.length, G.st.hints || 0);
+  if (before.open >= before.list.length) return;
+  G.st.hints = (G.st.hints || 0) + 1;
+  save();
+  sfx.score();
+  const clue = before.list[before.open];
+  renderGame(null, "", `💡 Hint: the secret word ${clue.say}`);
 }
 
 function giveUp() {

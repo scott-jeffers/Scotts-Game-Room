@@ -264,3 +264,9 @@ body.wm .topbar { background: #121826e6; border-bottom-color: var(--line); }
 .wm-pill.cold { color: #0b1830; }
 .wm-pill.last { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
 .wm-pills.wm-empty { display: block; color: var(--muted); font-size: .9rem; line-height: 1.45; text-align: center; padding: .6rem 1rem; }
+
+/* human clues */
+.wm-clue p b { color: var(--text); font-weight: 600; }
+.wm-def { color: var(--text); }
+.wm-def b { color: var(--amber); font-weight: 600; }
+.wm-acts .wm-link:disabled { text-decoration: none; opacity: .6; }
