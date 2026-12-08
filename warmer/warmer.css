@@ -212,23 +212,37 @@ body.wm .topbar { background: #121826e6; border-bottom-color: var(--line); }
 .wm-nextclue:first-child { margin-left: 0; }
 .wm-controls .wm-cta { border: 0; color: var(--accent-ink); background: linear-gradient(90deg, var(--amber), var(--ember)); font-weight: 700; }
 
-/* ======================================================================  PHONE KEYBOARD
-   During a game the app is pinned to the visible area (--app-h / --app-top come from visualViewport,
-   see fitViewport in game.js), so the iPhone keyboard can't push the top of the game off screen. */
-body.wm.in-game { position: fixed; inset: 0; overflow: hidden; }
-body.wm.in-game #app { position: fixed; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100dvh); }
-body.wm .wm-form input { font-size: max(16px, 1.1rem); }   /* 16px+ stops iOS zooming in on focus */
 
-/* Keyboard up: compact. Keep progress (thermometer, best, clues), the list and the latest result;
-   hide the header, the tip and the tools row until the keyboard goes away. */
-body.wm.in-game.kb .topbar { display: none; }
-body.wm.in-game.kb .wm-game { gap: .35rem; }
-body.wm.in-game.kb .wm-top { padding-top: .35rem; }
-body.wm.in-game.kb .wm-best { margin-top: .15rem; font-size: .8rem; }
-body.wm.in-game.kb .wm-cluebox { margin-top: .3rem; min-height: 0; }
-body.wm.in-game.kb .wm-tiles i { width: 1.25rem; height: 1.5rem; font-size: .85rem; }
-body.wm.in-game.kb .wm-row { padding-top: .36rem; padding-bottom: .36rem; }
-body.wm.in-game.kb .wm-empty p + p { display: none; }
-body.wm.in-game.kb .wm-tip, body.wm.in-game.kb .wm-tools, body.wm.in-game.kb .wm-nextclue { display: none; }
-body.wm.in-game.kb .wm-dock { padding-top: .4rem; padding-bottom: .4rem; gap: .3rem; }
-body.wm.in-game.kb .wm-flash b, body.wm.in-game.kb .wm-flash .pos { font-size: 1.1rem; }
+/* ======================================================================  GAME PAGE (Semantle-style)
+   An ordinary scrolling page: thermometer + clues, then the text box near the top, the latest guess
+   right under it, then the list. A phone keyboard covers only the bottom, never what matters. */
+.wm-play { padding-top: .2rem; }
+.wm-play .wm-top { padding-top: .5rem; }
+.wm-play .wm-form { margin-top: .8rem; }
+.wm-play .wm-form input { font-size: max(16px, 1.1rem); }   /* 16px+ stops iOS zooming in on focus */
+#wflash { margin-top: .5rem; }
+#wflash:empty { display: none; }
+.wm-row.wm-latest { margin: 0; box-shadow: inset 0 0 0 1.5px #ffffffb0; }
+.wm-tip { margin: .45rem 0 0; }
+.wm-tip:empty { display: none; }
+.wm-listhead { display: flex; align-items: baseline; justify-content: space-between; margin: 1rem 0 .35rem; padding: 0 .7rem 0 .2rem;
+  font-size: .78rem; color: var(--muted); }
+.wm-cols { display: grid; grid-template-columns: 4.2rem 4.6rem; gap: .5rem; text-align: right; }
+.wm-play .wm-list { flex: none; overflow: visible; margin: 0; padding: 0; }
+.wm-play .wm-empty { padding: 1.4rem .5rem; }
+.wm-play .wm-tools { justify-content: flex-end; margin-top: .8rem; padding-bottom: 1rem; }
+@media (max-width: 380px) { .wm-cols { grid-template-columns: 3.6rem 4.2rem; } }
+
+/* compact top so the text box sits high (phone keyboards cover the bottom half) */
+.wm-play .wm-top { padding-top: .35rem; }
+.wm-play .wm-gauge .tube { height: 11px; }
+.wm-play .wm-best { margin-top: .2rem; font-size: .82rem; }
+.wm-play .wm-cluebox { margin-top: .4rem; min-height: 0; gap: .3rem .5rem; }
+.wm-play .wm-tiles i { width: 1.35rem; height: 1.6rem; font-size: .9rem; border-radius: 5px; }
+.wm-play .wm-type { padding: 0 .5rem; font-size: .8rem; }
+.wm-play .wm-form { margin-top: .6rem; }
+.wm-play .wm-nextclue { margin-left: 0; }
+
+.wm-play .wm-tools { justify-content: flex-start; margin-top: .8rem; padding: 0 .2rem; }
+.wm-play .wm-tools span { margin-right: auto; }
+.wm-play .wm-listhead { justify-content: flex-end; margin: .35rem 0 .3rem; }
