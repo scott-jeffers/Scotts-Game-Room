@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Checks the trivia question bank and the hand-written questions.  node trivia/tools/test.mjs
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CATS, loadCurated, polish } from "./generate.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DATA = join(HERE, "..", "data");
+let fails = 0;
+const check = (ok, msg) => { if (!ok) { fails++; console.error("✗", msg); } };
+
+// Hand-written questions load cleanly (loadCurated throws on malformed entries).
+const curated = await loadCurated();
+check(curated.length > 0, "no curated questions found");
+
+// polish() behaves.
+{
+  const base = { c: "music", t: "music-band-country", d: 1, n: 4 };
+  const r = polish([
+    { ...base, id: "a", q: "The Beatles formed in which country?", a: "United Kingdom", w: ["England", "France", "Italy", "Spain"] },
+    { ...base, id: "b", q: "In what year did the War of 1812 begin?", a: "1812", w: ["1810", "1814", "1820"], t: "hist-war" },
+    { ...base, id: "c", q: "x?", a: "People's Republic of China", w: ["Japan", "India", "Nepal"] },
+    { ...base, id: "d", q: "x?", a: "Bach", w: ["Bach", "Liszt"] },
+    { ...base, id: "e", q: "x?", a: "Mozart", w: ["Haydn", "Liszt", "Bach"], t: "music-composer-born" },
+    { ...base, id: "f", q: "mozzarella is a cheese from…", a: "Italy", w: ["France", "Spain", "Greece"] },
+  ]).qs;
+  const by = Object.fromEntries(r.map((q) => [q.id, q]));
+  check(by.a && !by.a.w.includes("England"), "polish: overlapping wrong answer kept");
+  check(!by.b, "polish: answer-in-question kept");
+  check(by.c?.a === "China", "polish: label not cleaned");
+  check(!by.d, "polish: question with too few wrong answers kept");
+  check(!by.e, "polish: removed template kept");
+  check(by.f?.q.startsWith("Mozzarella"), "polish: question not capitalised");
+}
+
+// The bank on disk.
+const meta = JSON.parse(await readFile(join(DATA, "meta.json"), "utf8"));
+let total = 0;
+const ids = new Set();
+for (const c of Object.keys(CATS)) {
+  const { questions } = JSON.parse(await readFile(join(DATA, `${c}.json`), "utf8"));
+  total += questions.length;
+  check(meta.counts[c] === questions.length, `${c}: meta count ${meta.counts[c]} ≠ ${questions.length}`);
+  for (const q of questions) {
+    const at = `${c} ${q.id}`;
+    check(!ids.has(q.id), `${at}: duplicate id`); ids.add(q.id);
+    check(q.c === c, `${at}: wrong category`);
+    check([1, 2, 3].includes(q.d), `${at}: bad difficulty`);
+    check(q.q && q.a && Array.isArray(q.w), `${at}: missing q/a/w`);
+    check(q.w.length >= q.n - 1, `${at}: only ${q.w.length} wrong answers for ${q.n} choices`);
+    check(!q.w.includes(q.a), `${at}: answer listed as wrong`);
+    check(!/^\p{Ll}/u.test(q.q), `${at}: starts lowercase`);
+    check(q.t !== "music-composer-born", `${at}: removed template still in bank`);
+  }
+}
+check(meta.total === total, `meta total ${meta.total} ≠ ${total}`);
+const retired = JSON.parse(await readFile(join(HERE, "retired.json"), "utf8"));
+for (const id of retired) check(!ids.has(id), `retired question still in bank: ${id}`);
+
+console.log(fails ? `\n${fails} problem(s)` : `ok: ${total} questions, ${curated.length} hand-written`);
+process.exit(fails ? 1 : 0);

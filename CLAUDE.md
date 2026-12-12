@@ -20,6 +20,9 @@ More than one Claude chat may be editing this repo at once.
   only when you must, in small hunks, and say so in the commit message.
 - `trivia/data/` is rewritten every night by the "Refresh trivia questions" GitHub Action — don't hand-edit it;
   change `generate.mjs` instead. Expect bot commits on `main`; rebase over them.
+- Hand-written trivia questions live in `trivia/curated/<cat>.json` (one per line: id, d, q, a, w, optional f/src/sort;
+  one wrong answer = a two-way pick). Apply them without network via `node trivia/tools/generate.mjs --offline`,
+  then `node trivia/tools/test.mjs`. Retire a bad generated question by adding its id to `trivia/tools/retired.json`.
 
 ## Versioning
 - `shared/version.js` holds the site version shown on every lobby screen. Bump it when you ship

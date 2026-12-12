@@ -8,6 +8,9 @@
 //   node trivia/tools/generate.mjs            # update the question bank + daily sets
 //   node trivia/tools/generate.mjs --sample   # print a few questions per template, write nothing
 //   node trivia/tools/generate.mjs --only=geo-capital,sci-moon --sample
+//   node trivia/tools/generate.mjs --offline  # no network: re-apply curated questions, retirements and clean-ups
+//
+// Hand-written questions live in trivia/curated/<cat>.json and are merged in on every run (never rotated out).
 //
 // No npm dependencies (Node 20+).
 
@@ -21,6 +24,8 @@ const UA = "ScottsGameRoomTrivia/1.0 (https://github.com/scott-jeffers/scotts-ga
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, "").split("="); return [k, v ?? true]; }));
 const SAMPLE = !!args.sample;
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
+const OFFLINE = !!args.offline;
+const CURATED = join(HERE, "..", "curated");
 
 export const CATS = {
   geo: "Geography", hist: "History", sci: "Science & Nature", art: "Art & Books",
@@ -312,11 +317,6 @@ const SOURCES = [
       ?s wdt:P175 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "music-song", kind: "pick", q: [(s) => `Who performed the song “${s}”?`, (s) => `“${s}” is a hit by…`] }] },
-  { id: "composer-born", cat: "music",
-    query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q5; wdt:P106 wd:Q36834; wdt:P569 ?t. ${SL} ${ART}`,
-    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
-    makers: [{ id: "music-composer-born", kind: "compare", cap: 40, q: ["Which composer was born first?", "Which composer came first?"], lower: true, minDiff: 8, maxDiff: 120,
-      note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
   { id: "instrument", cat: "music",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P279+ wd:Q34379; wdt:P18 ?img. ${SL} ${ART}`,
     skip: (r) => /speaker|instrument|electronic|amplifier/i.test(r.sLabel),
@@ -675,6 +675,7 @@ async function addFacts(questions) {
   await writeFile(FACTS_FILE, JSON.stringify(keep, null, 0) + "\n");
   const dropped = new Set();
   for (const q of questions) {
+    if (q.cur) continue; // hand-written: keeps its own fact
     const raw = q.src ? String(cache[title(q.src)] || "") : "";
     const f = q.n !== 2 ? cleanFact(raw) : "";
     if (f) q.f = f; else delete q.f;
@@ -794,6 +795,105 @@ function buildDaily(bankAll, daily, stamp) {
   return { updated: stamp, days, recent: [...recent].slice(-900) };
 }
 
+
+// ---------------------------------------------------------------- clean-ups
+// Templates that were removed (their old questions are purged from the bank).
+const REMOVED_TEMPLATES = new Set(["music-composer-born"]);
+// Wikidata labels that read oddly in a quiz.
+const RELABEL = new Map(Object.entries({
+  "People's Republic of China": "China", "Kingdom of the Netherlands": "Netherlands", "Kingdom of Denmark": "Denmark",
+  "German Empire": "Germany", "Russian Empire": "Russia", "Kingdom of Hungary": "Hungary", "Palisades Tahoe": "Squaw Valley",
+  "Sakha Republic": "Russia", "Soviet Central Asia": "Central Asia", "Kingdom of Italy": "Italy", "Empire of Japan": "Japan",
+}));
+// Answers that overlap: if one is right, the others can't be offered as wrong.
+const OVERLAP = [
+  ["England", "Scotland", "Wales", "Northern Ireland", "United Kingdom", "Great Britain"],
+  ["Germany", "West Germany", "East Germany", "Prussia"], ["Russia", "Soviet Union"],
+  ["Hungary", "Austria-Hungary"], ["Turkey", "Ottoman Empire"], ["Korea", "South Korea", "North Korea"],
+];
+// Templates whose question deliberately lists the options ("a mammal, bird, reptile, fish…?").
+const LISTS_OPTIONS = new Set(["sci-class"]);
+const COMPARE_REPEAT = 3; // "Which band formed first? → The Beatles" at most this many times per template
+
+function relabel(x) { return typeof x === "string" ? (RELABEL.get(x) ?? x) : x; }
+function relabelText(t) {
+  if (typeof t !== "string") return t;
+  for (const [k, v] of RELABEL) if (t.includes(k)) t = t.split(k).join(v);
+  return t;
+}
+const sameGroup = (a, b) => OVERLAP.some((g) => g.includes(a) && g.includes(b));
+const wordIn = (needle, hay) => ` ${norm(hay)} `.includes(` ${norm(needle)} `);
+
+/** Fix labels, drop overlapping or duplicate wrong answers, and drop questions that give themselves away. */
+export function polish(qs) {
+  const out = [];
+  const seen = new Map();
+  const why = {};
+  const drop = (q, r) => { why[r] = (why[r] || 0) + 1; };
+  for (let q of qs) {
+    if (REMOVED_TEMPLATES.has(q.t)) { drop(q, "removed template"); continue; }
+    if (q.cur) { out.push(q); continue; }
+    q = { ...q };
+    if (q.ai && q.wi) { // keep picture-per-answer maps aligned
+      const pairs = [[q.a, q.ai], ...q.w.map((w, i) => [w, q.wi[i]])];
+      q.a = relabel(q.a);
+      const keep = pairs.slice(1).map(([w, img]) => [relabel(w), img]).filter(([w], i, arr) => w !== q.a && !sameGroup(w, q.a) && arr.findIndex(([x]) => x === w) === i);
+      q.w = keep.map(([w]) => w); q.wi = keep.map(([, img]) => img);
+    } else {
+      q.a = relabel(q.a);
+      q.w = [...new Set(q.w.map(relabel))].filter((w) => w !== q.a && !sameGroup(w, q.a));
+    }
+    q.q = relabelText(q.q);
+    if (q.note) q.note = relabelText(q.note);
+    if (q.q && /^\p{Ll}/u.test(q.q)) q.q = q.q[0].toUpperCase() + q.q.slice(1);
+    if (q.w.length < q.n - 1) { drop(q, "too few wrong answers"); continue; }
+    if (!LISTS_OPTIONS.has(q.t) && q.n !== 2 && norm(q.a).length >= 3 && wordIn(q.a, q.q)) { drop(q, "answer in question"); continue; }
+    if (q.n === 2) {
+      const k = `${q.t}|${q.a}`;
+      seen.set(k, (seen.get(k) || 0) + 1);
+      if (seen.get(k) > COMPARE_REPEAT) { drop(q, "repeated compare answer"); continue; }
+    }
+    out.push(q);
+  }
+  return { qs: out, why };
+}
+
+// ---------------------------------------------------------------- hand-written questions
+/** Load trivia/curated/<cat>.json. Throws on anything malformed so a bad edit fails loudly. */
+export async function loadCurated(dir = CURATED) {
+  const out = [];
+  const ids = new Set();
+  for (const c of Object.keys(CATS)) {
+    let list;
+    try { list = JSON.parse(await readFile(join(dir, `${c}.json`), "utf8")); }
+    catch (e) { if (e.code === "ENOENT") continue; throw new Error(`curated/${c}.json: ${e.message}`); }
+    for (const q of list) {
+      const where = `curated/${c}.json ${q.id || JSON.stringify(q).slice(0, 60)}`;
+      if (!q.id || !q.q || !q.a || !Array.isArray(q.w)) throw new Error(`${where}: needs id, q, a, w`);
+      const id = `cur-${c}:${q.id}`;
+      if (ids.has(id)) throw new Error(`${where}: duplicate id`);
+      ids.add(id);
+      if (![1, 2, 3].includes(q.d)) throw new Error(`${where}: d must be 1, 2 or 3`);
+      if (q.w.length !== 1 && q.w.length < 3) throw new Error(`${where}: needs 1 wrong answer (a two-way pick) or at least 3`);
+      const key = (x) => String(x).trim().toLowerCase();
+      if (q.w.some((w) => key(w) === key(q.a))) throw new Error(`${where}: answer is also a wrong answer`);
+      if (new Set(q.w.map(key)).size !== q.w.length) throw new Error(`${where}: duplicate wrong answers`);
+      out.push(strip({ id, c, t: `cur-${c}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.w.length === 1 ? 2 : 4, f: q.f, src: q.src, sort: q.sort, cur: 1 }));
+    }
+  }
+  return out;
+}
+
+function mergeCurated(banks, curated, retired, stamp) {
+  const added = new Map(Object.values(banks).flat().filter((q) => q.cur).map((q) => [q.id, q]));
+  for (const c of Object.keys(banks)) banks[c] = banks[c].filter((q) => !q.cur);
+  for (const q of curated) {
+    if (retired.has(q.id)) continue;
+    const old = added.get(q.id);
+    banks[q.c].push({ ...q, added: old?.added || stamp, ...(old?.liked ? { liked: 1 } : {}) });
+  }
+}
+
 async function main() {
   const stamp = new Date().toISOString().slice(0, 10);
   const banks = {};
@@ -803,13 +903,13 @@ async function main() {
 
   // Countries + continents feed the "similar wrong answers" logic, so always load them first.
   const CONTEXT = ["country-continent", "country-capital"];
-  for (const id of CONTEXT) {
+  for (const id of OFFLINE ? [] : CONTEXT) {
     const src = SOURCES.find((s) => s.id === id);
     if (!ONLY || src.makers.some((m) => ONLY.has(m.id)) || ONLY.has(src.id)) continue; // the main loop will run it
     try { groupRows(src, await sparql(src.query)); } catch (e) { console.error(`✗ context ${id}: ${e.message}`); }
   }
 
-  for (const src of SOURCES) {
+  for (const src of OFFLINE ? [] : SOURCES) {
     const makers = src.makers.filter((m) => !ONLY || ONLY.has(m.id) || ONLY.has(src.id));
     if (!makers.length) continue;
     let rows;
@@ -836,7 +936,7 @@ async function main() {
 
   // On this day: fetch the coming week.
   const otd = [];
-  for (let i = 0; i <= DAILY_AHEAD; i++) {
+  for (let i = 0; i <= (OFFLINE ? -1 : DAILY_AHEAD); i++) {
     try { otd.push(...(await onThisDay(today(i)))); } catch (e) { report.push(`✗ on-this-day ${today(i)}: ${e.message}`); }
     await sleep(1000);
   }
@@ -853,21 +953,35 @@ async function main() {
   const otdKeep = new Set(otdAll.slice(0, 120).map((q) => q.id));
   banks.hist = banks.hist.filter((q) => q.t !== "hist-otd" || otdKeep.has(q.id));
 
+  // Hand-written questions (always kept; players can still retire them with flags).
+  const curated = await loadCurated();
+  mergeCurated(banks, curated, retired, stamp);
+  report.push(`· curated: ${curated.length} hand-written questions`);
+
   // What players told us.
-  const stats = await loadStats();
+  const stats = OFFLINE ? new Map() : await loadStats();
   const { retiredNow, retuned } = applyStats(banks, stats, retired);
   report.push(`· feedback: ${stats.size} questions with player data, ${retiredNow} retired, ${retuned} difficulty changes`);
   await writeFile(RETIRED_FILE, JSON.stringify([...retired].sort(), null, 0) + "\n");
 
   // Did-you-know facts.
   const all0 = Object.values(banks).flat();
-  const { fetched, dropped } = await addFacts(all0);
+  const { fetched, dropped } = OFFLINE ? { fetched: 0, dropped: new Set() } : await addFacts(all0);
   for (const c of Object.keys(banks)) banks[c] = banks[c].filter((q) => !dropped.has(q.id));
-  report.push(`· facts: ${all0.filter((q) => q.f).length} questions have one (${fetched} articles fetched); ${dropped.size} dropped where Wikipedia disagrees`);
+  if (!OFFLINE) report.push(`· facts: ${all0.filter((q) => q.f).length} questions have one (${fetched} articles fetched); ${dropped.size} dropped where Wikipedia disagrees`);
 
   // Mark questions that can't be asked without their picture ("Which dog breed is this?").
   const IMAGE_ONLY = new Set(SOURCES.flatMap((src) => src.makers.filter((m) => m.kind === "image").map((m) => m.id)));
   for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t)) q.ni = 1; else delete q.ni; }
+
+  // Clean-ups: labels, overlapping answers, give-aways, removed templates.
+  const why = {};
+  for (const c of Object.keys(banks)) {
+    const r = polish(banks[c]);
+    banks[c] = r.qs;
+    for (const [k, v] of Object.entries(r.why)) why[k] = (why[k] || 0) + v;
+  }
+  report.push(`· clean-up dropped: ${JSON.stringify(why)}`);
 
   await mkdir(DATA, { recursive: true });
   const counts = {};
@@ -881,10 +995,10 @@ async function main() {
   await writeFile(join(DATA, "daily.json"), JSON.stringify(daily) + "\n");
   await writeFile(join(DATA, "meta.json"), JSON.stringify({
     updated: stamp, total: all.length, counts, categories: CATS,
-    sources: "Questions generated from Wikidata (CC0) and Wikipedia (CC BY-SA 4.0).",
+    sources: "Questions generated from Wikidata (CC0) and Wikipedia (CC BY-SA 4.0), plus hand-written ones.",
   }, null, 1) + "\n");
   console.log(report.join("\n"));
   console.log(`\nTotal ${all.length} questions:`, counts);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
