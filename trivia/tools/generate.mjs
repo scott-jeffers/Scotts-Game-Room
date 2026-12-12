@@ -212,10 +212,10 @@ const SOURCES = [
     diff: (r) => (+r.num <= 20 ? 1 : +r.num <= 56 ? 2 : 3),
     makers: [
       // Tempting wrong symbols: ones starting with the element's first letter (Gold → Ga, Gd, Ge…) or the real symbol's.
-      { id: "sci-symbol", kind: "pick", overlapOk: true, img: "s",
+      { id: "sci-symbol", cap: 30, kind: "pick", overlapOk: true, img: "s",
         vnear: (a, c, g) => (c[0] === g.label[0].toUpperCase() ? 3 : 0) + (c[0] === a[0] ? 2 : 0),
         q: [(s) => `What is the chemical symbol for ${s}?`, (s) => `On the periodic table, ${s.toLowerCase()} is written as…`] },
-      { id: "sci-symbol-rev", kind: "reverse", overlapOk: true,
+      { id: "sci-symbol-rev", cap: 30, kind: "reverse", overlapOk: true,
         rnear: (v, o) => ([...o.values.values()].some((x) => x.label[0] === v.label[0]) ? 3 : 0) + (o.label[0].toUpperCase() === v.label[0] ? 2 : 0),
         q: [(v) => `Which element has the chemical symbol ${v}?`, (v) => `${v} on the periodic table stands for…`] },
     ] },
@@ -238,7 +238,7 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q39367; wikibase:sitelinks ?sl. FILTER(?sl >= 25) ?s wdt:P18 ?img. OPTIONAL { ?s wdt:P495 ?v } ${ART}`,
     makers: [
       { id: "sci-dog", kind: "image", minSl: 40, q: ["Which dog breed is this?", "Name this breed.", "Good dog! But what breed?"] },
-      { id: "sci-dog-origin", kind: "pick", img: "s", dPlus: 1, single: true, q: [
+      { id: "sci-dog-origin", cap: 40, kind: "pick", img: "s", dPlus: 1, single: true, q: [
         (s) => `The ${s} (pictured) was first bred in which country?`,
         (s) => `Where does the ${s} (pictured) originally come from?`] },
     ] },
@@ -282,7 +282,7 @@ const SOURCES = [
       ?s wdt:P449 ?v. OPTIONAL { ?s wdt:P580 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "film-tv-network", kind: "pick", dPlus: 1, single: true, q: [(s) => `Which network or service first aired “${s}”?`, (s) => `Where did “${s}” originally air?`] },
+      { id: "film-tv-network", cap: 50, kind: "pick", dPlus: 1, single: true, q: [(s) => `Which network or service first aired “${s}”?`, (s) => `Where did “${s}” originally air?`] },
       { id: "film-tv-year", kind: "year", cap: 50, q: [(s) => `In what year did “${s}” first air?`, (s) => `“${s}” premiered in which year?`] },
     ] },
   { id: "video-game", cat: "film", era: true,
@@ -337,14 +337,14 @@ const SOURCES = [
   { id: "club-stadium", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?vimg ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P115 ?v. ${SL} FILTER(?sl >= 60) OPTIONAL { ?v wdt:P18 ?vimg } ${ART}`,
     makers: [
-      { id: "sport-stadium", kind: "pick", dPlus: 1, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
-      { id: "sport-stadium-rev", kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
+      { id: "sport-stadium", cap: 30, kind: "pick", dPlus: 1, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
+      { id: "sport-stadium-rev", cap: 30, kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
     ] },
   { id: "us-league", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?v.
       FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
     value: (r) => ({ Q155223: "NBA (basketball)", Q1215884: "NFL (football)", Q1163715: "MLB (baseball)", Q1215892: "NHL (hockey)" }[qid(r.v)]),
-    makers: [{ id: "sport-league", kind: "pick", choices: 4, q: [(s) => `Which league do the ${s} play in?`, (s) => `You've got tickets to see the ${s}. Which league is it?`] }] },
+    makers: [{ id: "sport-league", cap: 40, kind: "pick", choices: 4, q: [(s) => `Which league do the ${s} play in?`, (s) => `You've got tickets to see the ${s}. Which league is it?`] }] },
   { id: "f1-champion", cat: "sport", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ?s wdt:P3450 wd:Q1968; wdt:P1346 ?v. ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     num: (r) => +(/\d{4}/.exec(r.sLabel) || [NaN])[0],
@@ -813,7 +813,10 @@ const OVERLAP = [
 ];
 // Templates whose question deliberately lists the options ("a mammal, bird, reptile, fish…?").
 const LISTS_OPTIONS = new Set(["sci-class"]);
-const COMPARE_REPEAT = 3; // "Which band formed first? → The Beatles" at most this many times per template
+const COMPARE_REPEAT = 3;
+// Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
+const TRIM = { "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
+  "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40 }; // "Which band formed first? → The Beatles" at most this many times per template
 
 function relabel(x) { return typeof x === "string" ? (RELABEL.get(x) ?? x) : x; }
 function relabelText(t) {
@@ -830,7 +833,15 @@ export function polish(qs) {
   const seen = new Map();
   const why = {};
   const drop = (q, r) => { why[r] = (why[r] || 0) + 1; };
+  const trimmed = new Set();
+  for (const [t, n] of Object.entries(TRIM)) {
+    const of = qs.filter((q) => q.t === t);
+    if (of.length <= n) continue;
+    const keep = new Set([...of].sort((a, b) => (b.liked || 0) - (a.liked || 0) || a.d - b.d || (a.id < b.id ? -1 : 1)).slice(0, n).map((q) => q.id));
+    for (const q of of) if (!keep.has(q.id)) trimmed.add(q.id);
+  }
   for (let q of qs) {
+    if (trimmed.has(q.id)) { drop(q, "trimmed template"); continue; }
     if (REMOVED_TEMPLATES.has(q.t)) { drop(q, "removed template"); continue; }
     if (q.cur) { out.push(q); continue; }
     q = { ...q };
