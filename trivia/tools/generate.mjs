@@ -251,13 +251,13 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?w { wd:Q7725634 wd:Q8261 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 45)
       ?s wdt:P50 ?v. ?v wdt:P31 wd:Q5. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
-    makers: [{ id: "art-author", kind: "pick", q: [(s) => `Who wrote “${s}”?`, (s) => `“${s}” came from whose pen?`, (s) => `Name the author of “${s}”.`] }] },
+    makers: [{ id: "art-author", cap: 150, kind: "pick", q: [(s) => `Who wrote “${s}”?`, (s) => `“${s}” came from whose pen?`, (s) => `Name the author of “${s}”.`] }] },
   { id: "painting", cat: "art", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ?v wdt:P5008 wd:Q6173448; wdt:P106 wd:Q1028181.
       ?s wdt:P170 ?v; wdt:P31 wd:Q3305213; wdt:P18 ?img. ${SL} FILTER(?sl >= 15) OPTIONAL { ?s wdt:P571 ?t }
       FILTER NOT EXISTS { VALUES ?nude { wd:Q40446 wd:Q8463 wd:Q1068302 wd:Q11681 } ?s wdt:P180|wdt:P136 ?nude } ${ART}`, // keep it family-friendly
     num: (r) => yearOf(r.t),
-    makers: [{ id: "art-painting", kind: "pick", withImg: true, q: [(s) => `Who painted “${s}”?`, (s) => `Which artist created “${s}”?`] }] },
+    makers: [{ id: "art-painting", cap: 120, kind: "pick", withImg: true, q: [(s) => `Who painted “${s}”?`, (s) => `Which artist created “${s}”?`] }] },
   { id: "character-creator", cat: "art",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${VITAL} ?s wdt:P31/wdt:P279* wd:Q95074. { ?s wdt:P170 ?v } UNION { ?s wdt:P50 ?v } ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     makers: [{ id: "art-character", kind: "pick", q: (s) => `Who created the character ${s}?` }] },
@@ -268,7 +268,8 @@ const SOURCES = [
       ?s wdt:P57 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "film-director", kind: "pick", q: [(s) => `Who directed “${s}”?`, (s) => `“${s}” was directed by…`, (s) => `Which director was behind the camera for “${s}”?`] },
+      // The year tells remakes apart (Dune 1984 vs 2021).
+      { id: "film-director", kind: "pick", q: [(s, g) => `Who directed “${s}”${yr(g)}?`, (s, g) => `“${s}”${yr(g)} was directed by…`, (s, g) => `Which director was behind the camera for “${s}”${yr(g)}?`] },
       { id: "film-year", kind: "year", cap: 50, q: [(s) => `In what year was “${s}” first released?`, (s) => `“${s}” hit cinemas in which year?`] },
       { id: "film-first", kind: "compare", cap: 45, q: ["Which film came out first?", "Which movie is older?"], lower: true, minDiff: 3, maxDiff: 40,
         note: (x) => `${x.label}: ${x.num}` },
@@ -444,6 +445,7 @@ function hashStr(s) { let h = 2166136261; for (const ch of String(s)) h = Math.i
 
 // ---- how alike two things are, so wrong answers are tempting rather than obviously wrong
 const minNum = (g) => (g.nums.length ? Math.min(...g.nums) : null);
+function yr(g) { const y = g?.nums?.length ? minNum(g) : null; return y ? ` (${y})` : ""; }
 function nearSubjects(src, g, o) {
   let score = 0;
   const cg = CONTINENT.get(norm(g.label)), co = CONTINENT.get(norm(o.label));
@@ -821,7 +823,8 @@ const ORIGIN_TEMPLATES = new Set(["food-dish", "food-cheese", "sci-dog-origin"])
 // Labels that aren't real options for the question (a microphone isn't an instrument).
 const JUNK_ANSWER = new Set(["Microphone", "Music sequencer"]);
 const JUNK_WRONG = new Set([...JUNK_ANSWER, "Freshlyground", "Colby O'Donis", "Dara", "The Spiders from Mars", "George Martin",
-  "San Francisco Symphony", "Marsheaux", "Beirut III", "Riffa", "Vágar", "Venus de Milo", "Plaine Magnien", "Ikeja"]);
+  "San Francisco Symphony", "Marsheaux", "Beirut III", "Riffa", "Vágar", "Venus de Milo", "Plaine Magnien", "Ikeja",
+  "Stéphane Courtois", "Andrzej Paczkowski"]);
 // Answers that overlap: if one is right, the others can't be offered as wrong.
 const OVERLAP = [
   ["England", "Scotland", "Wales", "Northern Ireland", "United Kingdom", "Great Britain"],
@@ -834,7 +837,7 @@ const COMPARE_REPEAT = 3;
 // Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
 const TRIM = { "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
   "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
-  "hist-born": 20, "geo-skyscraper": 20, "music-album": 120 }; // "Which band formed first? → The Beatles" at most this many times per template
+  "hist-born": 20, "geo-skyscraper": 20, "music-album": 120, "art-painting": 120, "art-author": 150 }; // "Which band formed first? → The Beatles" at most this many times per template
 
 function relabel(x, t) {
   if (typeof x !== "string") return x;
