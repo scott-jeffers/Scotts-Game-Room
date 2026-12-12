@@ -175,5 +175,14 @@
 {"id": "beer-pyramids", "d": 3, "q": "Workers who built the pyramids were partly paid in what?", "a": "Beer", "w": ["Wine", "Gold", "Salt", "Olive oil"]},
 {"id": "monks-beer", "d": 3, "q": "Trappist beers are brewed by whom?", "a": "Monks", "w": ["Nuns", "Soldiers", "Farmers' cooperatives", "Royal families"]},
 {"id": "champagne-monk", "d": 3, "q": "Dom Pérignon, whose name is on a famous Champagne, was what?", "a": "A monk", "w": ["A king", "A chemist", "A soldier", "A pirate"], "f": "Contrary to legend, he didn't invent sparkling wine; he actually tried to get rid of the bubbles."},
-{"id": "cocktail-ice", "d": 3, "q": "In the 1800s, Frederic Tudor made a fortune shipping what from New England to the tropics?", "a": "Ice", "w": ["Maple syrup", "Lobster", "Apples", "Cranberries"]}
+{"id": "cocktail-ice", "d": 3, "q": "In the 1800s, Frederic Tudor made a fortune shipping what from New England to the tropics?", "a": "Ice", "w": ["Maple syrup", "Lobster", "Apples", "Cranberries"]},
+{"id": "fanta", "d": 3, "q": "Fanta was invented in 1940s Germany because the local Coca-Cola plant couldn't get what?", "a": "Coca-Cola syrup", "w": ["Sugar", "Glass bottles", "Orange juice", "Fizz"]},
+{"id": "pringles-ashes", "d": 3, "q": "Fredric Baur, who designed the Pringles can, had what done with his ashes?", "a": "Buried partly in a Pringles can", "w": ["Mixed into a batch of crisps", "Scattered over a potato field", "Sealed in a giant crisp", "Launched into space"]},
+{"id": "twinkie-banana", "d": 3, "q": "Before World War II, Twinkies had a cream filling of which flavour?", "a": "Banana", "w": ["Strawberry", "Chocolate", "Lemon", "Coconut"]},
+{"id": "parmesan-bank", "d": 3, "q": "An Italian bank accepts wheels of what as security for loans?", "a": "Parmesan cheese", "w": ["Prosciutto", "Olive oil", "Truffles", "Wine"]},
+{"id": "strawberry-seeds", "d": 2, "q": "An average strawberry has about how many seeds on its outside?", "a": "About 200", "w": ["About 20", "About 2,000", "About 50", "About 20,000"], "sort": 1},
+{"id": "almonds-california", "d": 2, "q": "Roughly what share of the world's almonds are grown in California?", "a": "About 80%", "w": ["About 10%", "About 30%", "About 50%", "Almost 100%"], "sort": 1},
+{"id": "apples-kazakhstan", "d": 3, "q": "The wild ancestor of the apple comes from which country?", "a": "Kazakhstan", "w": ["England", "France", "China", "Iran"], "f": "Its old capital, Almaty, has been called \"the father of apples\"."},
+{"id": "spam-hawaii", "d": 2, "q": "Which US state eats the most Spam per person?", "a": "Hawaii", "w": ["Texas", "Alaska", "Minnesota", "Louisiana"]},
+{"id": "cheese-stolen", "d": 3, "q": "Which food is often called the most stolen in the world?", "a": "Cheese", "w": ["Chocolate", "Meat", "Bread", "Coffee"]}
 ]
