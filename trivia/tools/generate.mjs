@@ -997,7 +997,10 @@ async function main() {
 
   // What players told us.
   const stats = OFFLINE ? new Map() : await loadStats();
-  const { retiredNow, retuned } = applyStats(banks, stats, retired);
+  // Offline there's no player data: only drop retired questions, and keep existing likes and difficulty.
+  const { retiredNow, retuned } = OFFLINE
+    ? (Object.keys(banks).forEach((c) => { banks[c] = banks[c].filter((q) => !retired.has(q.id)); }), { retiredNow: 0, retuned: 0 })
+    : applyStats(banks, stats, retired);
   report.push(`· feedback: ${stats.size} questions with player data, ${retiredNow} retired, ${retuned} difficulty changes`);
   await writeFile(RETIRED_FILE, JSON.stringify([...retired].sort(), null, 0) + "\n");
 
