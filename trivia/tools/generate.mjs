@@ -163,7 +163,7 @@ const SOURCES = [
       note: (x) => `${x.label}: ${fmtNum(x.num / 1000)} km` }] },
   { id: "skyscraper", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11303; wikibase:sitelinks ?sl. FILTER(?sl >= 30) ?s p:P2048/psn:P2048/wikibase:quantityAmount ?num. ?s wdt:P18 ?img. ${ART}`,
-    makers: [{ id: "geo-skyscraper", kind: "compare", choiceImg: "s", cap: 50, q: ["Which building is taller?", "Which skyscraper reaches higher?"], ratio: 1.08,
+    makers: [{ id: "geo-skyscraper", kind: "compare", choiceImg: "s", cap: 20, q: ["Which building is taller?", "Which skyscraper reaches higher?"], ratio: 1.08,
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "landmark", cat: "geo", modernCountry: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL}
@@ -184,7 +184,7 @@ const SOURCES = [
   { id: "people-born", cat: "hist",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P31 wd:Q5; wdt:P569 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
-    makers: [{ id: "hist-born", kind: "compare", cap: 45, q: ["Who was born first?", "Who's older?"], lower: true, minDiff: 8, maxDiff: 90,
+    makers: [{ id: "hist-born", kind: "compare", cap: 20, q: ["Who was born first?", "Who's older?"], lower: true, minDiff: 8, maxDiff: 90,
       note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
   { id: "war-start", cat: "hist", era: true,
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} VALUES ?w { wd:Q198 wd:Q103495 wd:Q8465 wd:Q10931 } ?s wdt:P31 ?w; wdt:P580 ?t. ${SL} ${ART}`,
@@ -309,7 +309,7 @@ const SOURCES = [
       ?s wdt:P175 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "music-album", kind: "pick", q: [(s) => `Who released the album “${s}”?`, (s) => `“${s}” is an album by…`, (s) => `Which artist is behind the album “${s}”?`] },
+      { id: "music-album", cap: 120, kind: "pick", q: [(s) => `Who released the album “${s}”?`, (s) => `“${s}” is an album by…`, (s) => `Which artist is behind the album “${s}”?`] },
       { id: "music-album-year", kind: "year", dPlus: 1, cap: 40, q: (s) => `In what year was the album “${s}” released?` },
     ] },
   { id: "song", cat: "music", era: true,
@@ -319,7 +319,7 @@ const SOURCES = [
     makers: [{ id: "music-song", kind: "pick", q: [(s) => `Who performed the song “${s}”?`, (s) => `“${s}” is a hit by…`] }] },
   { id: "instrument", cat: "music",
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P279+ wd:Q34379; wdt:P18 ?img. ${SL} ${ART}`,
-    skip: (r) => /speaker|instrument|electronic|amplifier/i.test(r.sLabel),
+    skip: (r) => /speaker|instrument|electronic|amplifier|microphone|sequencer/i.test(r.sLabel),
     makers: [{ id: "music-instrument", kind: "image", q: ["What musical instrument is this?", "Name this instrument."] }] },
 
   // ----- Sports
@@ -804,7 +804,24 @@ const RELABEL = new Map(Object.entries({
   "People's Republic of China": "China", "Kingdom of the Netherlands": "Netherlands", "Kingdom of Denmark": "Denmark",
   "German Empire": "Germany", "Russian Empire": "Russia", "Kingdom of Hungary": "Hungary", "Palisades Tahoe": "Squaw Valley",
   "Sakha Republic": "Russia", "Soviet Central Asia": "Central Asia", "Kingdom of Italy": "Italy", "Empire of Japan": "Japan",
+  // airports: Wikidata names the suburb or region the airport sits in
+  "Keihanshin": "Osaka", "Samut Prakan": "Bangkok", "Eastern Norway": "Oslo", "West Chicago": "Chicago",
+  "Mansfield": "Dallas", "Las Vegas Valley": "Las Vegas", "Metro Manila": "Manila", "Dallas-Fort Worth metroplex": "Dallas",
+  // other awkward labels
+  "Miley": "Miley Cyrus", "Allium sativum": "Garlic", "Lactuca sativa": "Lettuce", "Goryeo": "Korea",
 }));
+// Per-template relabels that would be wrong elsewhere.
+const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" } };
+// "Where is it from?" answers that are regions or historical states, not countries a player would pick.
+const REGIONS = new Set(["Levant", "Middle East", "Maghreb", "Bohemia", "Swabia", "Polish–Lithuanian Commonwealth",
+  "Ancient Near East", "Ancient Greece", "Middle Eastern empires", "Indian subcontinent", "Central Europe", "Eastern Europe",
+  "Mesoamerica", "North America", "Israeli cuisine", "Xinjiang", "Java", "Louisiana", "Arabian Peninsula", "Central Asia",
+  "Soviet Union", "Ottoman Empire", "Corsica"]);
+const ORIGIN_TEMPLATES = new Set(["food-dish", "food-cheese", "sci-dog-origin"]);
+// Labels that aren't real options for the question (a microphone isn't an instrument).
+const JUNK_ANSWER = new Set(["Microphone", "Music sequencer"]);
+const JUNK_WRONG = new Set([...JUNK_ANSWER, "Freshlyground", "Colby O'Donis", "Dara", "The Spiders from Mars", "George Martin",
+  "San Francisco Symphony", "Marsheaux", "Beirut III", "Riffa", "Vágar", "Venus de Milo", "Plaine Magnien", "Ikeja"]);
 // Answers that overlap: if one is right, the others can't be offered as wrong.
 const OVERLAP = [
   ["England", "Scotland", "Wales", "Northern Ireland", "United Kingdom", "Great Britain"],
@@ -816,12 +833,17 @@ const LISTS_OPTIONS = new Set(["sci-class"]);
 const COMPARE_REPEAT = 3;
 // Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
 const TRIM = { "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
-  "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40 }; // "Which band formed first? → The Beatles" at most this many times per template
+  "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
+  "hist-born": 20, "geo-skyscraper": 20, "music-album": 120 }; // "Which band formed first? → The Beatles" at most this many times per template
 
-function relabel(x) { return typeof x === "string" ? (RELABEL.get(x) ?? x) : x; }
+function relabel(x, t) {
+  if (typeof x !== "string") return x;
+  return TEMPLATE_RELABEL[t]?.[x] ?? RELABEL.get(x) ?? x;
+}
 function relabelText(t) {
   if (typeof t !== "string") return t;
-  for (const [k, v] of RELABEL) if (t.includes(k)) t = t.split(k).join(v);
+  // Only long, multi-word labels inside free text ("Miley" would turn "Miley Cyrus" into "Miley Cyrus Cyrus").
+  for (const [k, v] of RELABEL) if (k.length >= 12 && t.includes(k)) t = t.split(k).join(v);
   return t;
 }
 const sameGroup = (a, b) => OVERLAP.some((g) => g.includes(a) && g.includes(b));
@@ -847,14 +869,18 @@ export function polish(qs) {
     q = { ...q };
     if (q.ai && q.wi) { // keep picture-per-answer maps aligned
       const pairs = [[q.a, q.ai], ...q.w.map((w, i) => [w, q.wi[i]])];
-      q.a = relabel(q.a);
-      const keep = pairs.slice(1).map(([w, img]) => [relabel(w), img]).filter(([w], i, arr) => w !== q.a && !sameGroup(w, q.a) && arr.findIndex(([x]) => x === w) === i);
+      q.a = relabel(q.a, q.t);
+      const keep = pairs.slice(1).map(([w, img]) => [relabel(w, q.t), img]).filter(([w], i, arr) => w !== q.a && !sameGroup(w, q.a) && !JUNK_WRONG.has(w)
+        && !(ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(w)) && arr.findIndex(([x]) => x === w) === i);
       q.w = keep.map(([w]) => w); q.wi = keep.map(([, img]) => img);
     } else {
-      q.a = relabel(q.a);
-      q.w = [...new Set(q.w.map(relabel))].filter((w) => w !== q.a && !sameGroup(w, q.a));
+      q.a = relabel(q.a, q.t);
+      q.w = [...new Set(q.w.map((w) => relabel(w, q.t)))].filter((w) => w !== q.a && !sameGroup(w, q.a) && !JUNK_WRONG.has(w)
+        && !(ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(w)));
     }
-    q.q = relabelText(q.q);
+    if (JUNK_ANSWER.has(q.a)) { drop(q, "junk answer"); continue; }
+    if (ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(q.a)) { drop(q, "region as origin"); continue; }
+    q.q = relabelText(q.q).replace(/ cheese cheese\b/g, " cheese");
     if (q.note) q.note = relabelText(q.note);
     if (q.q && /^\p{Ll}/u.test(q.q)) q.q = q.q[0].toUpperCase() + q.q.slice(1);
     if (q.w.length < q.n - 1) { drop(q, "too few wrong answers"); continue; }

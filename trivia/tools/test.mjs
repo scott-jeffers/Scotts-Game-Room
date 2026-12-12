@@ -24,6 +24,10 @@ check(curated.length > 0, "no curated questions found");
     { ...base, id: "d", q: "x?", a: "Bach", w: ["Bach", "Liszt"] },
     { ...base, id: "e", q: "x?", a: "Mozart", w: ["Haydn", "Liszt", "Bach"], t: "music-composer-born" },
     { ...base, id: "f", q: "mozzarella is a cheese from…", a: "Italy", w: ["France", "Spain", "Greece"] },
+    { ...base, id: "g", t: "food-dish", q: "Where does samosa come from?", a: "Middle East", w: ["India", "Iran", "China"] },
+    { ...base, id: "h", t: "food-dish", q: "Where does baklava come from?", a: "Ottoman Empire", w: ["Levant", "Greece", "Egypt", "Japan"] },
+    { ...base, id: "i", t: "food-cheese", q: "Where does Tilsit cheese cheese come from?", a: "Germany", w: ["Italy", "Serbia", "Croatia"] },
+    { ...base, id: "j", t: "music-album", q: "Who released the album “Bangerz”?", a: "Miley", w: ["Kesha", "Adele", "Madonna"] },
   ]).qs;
   const by = Object.fromEntries(r.map((q) => [q.id, q]));
   check(by.a && !by.a.w.includes("England"), "polish: overlapping wrong answer kept");
@@ -32,6 +36,10 @@ check(curated.length > 0, "no curated questions found");
   check(!by.d, "polish: question with too few wrong answers kept");
   check(!by.e, "polish: removed template kept");
   check(by.f?.q.startsWith("Mozzarella"), "polish: question not capitalised");
+  check(!by.g, "polish: region kept as an origin answer");
+  check(by.h?.a === "Turkey" && !by.h.w.includes("Levant"), "polish: food relabel / region wrong answer");
+  check(by.i?.q === "Where does Tilsit cheese come from?", "polish: 'cheese cheese' not fixed");
+  check(by.j?.a === "Miley Cyrus" && by.j.q.includes("Bangerz"), "polish: short relabel");
 }
 
 // The bank on disk.
