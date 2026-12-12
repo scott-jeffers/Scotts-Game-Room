@@ -1,15 +1,15 @@
 {
  "updated": "2026-12-12",
- "total": 5472,
+ "total": 5436,
  "counts": {
-  "geo": 1665,
-  "hist": 512,
-  "sci": 590,
+  "geo": 1673,
+  "hist": 533,
+  "sci": 589,
   "art": 632,
   "film": 673,
-  "music": 567,
+  "music": 486,
   "sport": 486,
-  "food": 347
+  "food": 364
  },
  "categories": {
   "geo": "Geography",
