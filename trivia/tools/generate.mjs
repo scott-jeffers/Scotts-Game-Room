@@ -95,7 +95,7 @@ const TEAM = (s) => s.replace(/ (men's )?national (association )?football team$/
 //   image   — picture of s, answer is s              ("Which country's flag is this?")
 //   year    — answer is the year in num              ("When was Jaws released?")
 //   compare — two subjects, bigger/earlier num wins  ("Which mountain is taller?")
-const SOURCES = [
+export const SOURCES = [
   // ----- Geography
   // Continents run first: they power "same continent" wrong answers for every country question after them.
   { id: "country-continent", cat: "geo",
@@ -135,9 +135,12 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P17 ?v.
       ?v wdt:P31 wd:Q3624078. ${SL} FILTER(?sl >= 60) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     skip: (r) => ["Q8646", "Q14773", "Q334"].includes(qid(r.s)),
-    makers: [{ id: "geo-city", kind: "pick", img: "s", q: [
-      (s) => `${s} (pictured) is a city in which country?`,
-      (s) => `Which country would you fly to for a trip to ${s} (pictured)?`] }] },
+    makers: [
+      { id: "geo-city", kind: "pick", img: "s", q: [
+        (s) => `${s} (pictured) is a city in which country?`,
+        (s) => `Which country would you fly to for a trip to ${s} (pictured)?`] },
+      { id: "geo-city-photo", kind: "image", minSl: 150, dPlus: 1, cap: 80, q: ["Which city is this?", "Name this city.", "Where in the world are you?"] },
+    ] },
   { id: "airport", cat: "geo",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?code ?sl ?art WHERE { ?s wdt:P31 wd:Q644371; wdt:P238 ?code; wikibase:sitelinks ?sl. FILTER(?sl >= 40) ?s wdt:P931 ?v. ${ART}`,
     skip: (r) => /municipality|county|prefecture|district|region|province|metropolitan|area|state|island|bodetabek|greater /i.test(r.vLabel || ""),
@@ -356,7 +359,7 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q746549; wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 25) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
     makers: [
       { id: "food-dish", kind: "pick", withImg: true, cap: 120, q: [(s) => `Where does ${s} come from?`, (s) => `${s} (pictured) is a classic dish from…`, (s) => `To try ${s} where it was born, where would you go?`] },
-      { id: "food-photo", kind: "image", minSl: 35, cap: 120, q: ["What dish is this?", "Name this dish.", "What's on the plate?"] },
+      { id: "food-photo", kind: "image", minSl: 28, cap: 120, q: ["What dish is this?", "Name this dish.", "What's on the plate?"] },
     ] },
   { id: "cheese-country", cat: "food",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q10943 } UNION { ?s wdt:P279 wd:Q10943 } ?s wdt:P495 ?v; wikibase:sitelinks ?sl. FILTER(?sl >= 15) OPTIONAL { ?s wdt:P18 ?img } ${ART}`,
@@ -365,12 +368,43 @@ const SOURCES = [
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} { ?s wdt:P279+ wd:Q1364 } UNION { ?s wdt:P279+ wd:Q11004 } ?s wdt:P18 ?img. ${SL} ${ART}`,
     skip: (r) => /\(|berry$|^fruit|vegetable|^nut$/i.test(r.sLabel),
     makers: [{ id: "food-produce", kind: "image", q: ["What is this?", "Name this fruit or vegetable."] }] },
+
+  // ----- Photo rounds: "who/what is this?" from Wikidata pictures (P18).
+  // Famous faces: v = sex/gender, so wrong answers are always the same gender (sameValue); era = birth year.
+  { id: "face-music", cat: "music", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL} VALUES ?o { wd:Q177220 wd:Q639669 wd:Q753110 wd:Q2252262 wd:Q488205 }
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "music-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this music star.", "Which musician is this?"] }] },
+  { id: "face-film", cat: "film", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL} VALUES ?o { wd:Q33999 wd:Q10800557 wd:Q2526255 wd:Q245068 }
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "film-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this star.", "Which famous face is this?"] }] },
+  { id: "face-sport", cat: "sport", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL}
+      VALUES ?o { wd:Q937857 wd:Q3665646 wd:Q10833314 wd:Q11338576 wd:Q19204627 wd:Q11513337 wd:Q10843402 wd:Q10871364 wd:Q2309784 wd:Q12299841 wd:Q11303721 wd:Q10841764 }
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 70 && YEAR(?t) >= 1920) ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "sport-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this athlete.", "Which sports star is this?"] }] },
+  { id: "face-hist", cat: "hist", era: true,
+    query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { wd:Q6173448 ^wdt:P5008 ?s. VALUES ?o { wd:Q82955 wd:Q116 wd:Q30461 wd:Q189290 wd:Q47064 wd:Q1097498 }
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 150 && YEAR(?t) >= 1500) ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "hist-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this famous figure from history.", "Whose portrait is this?"] }] },
+  { id: "gemstone", cat: "sci",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { { ?s wdt:P31 wd:Q83437 } UNION { ?s wdt:P279 wd:Q83437 } ?s wdt:P18 ?img. ${SL} FILTER(?sl >= 30) ${ART}`,
+    makers: [{ id: "sci-gem", kind: "image", cap: 40, q: ["Which gemstone is this?", "Name this gem."] }] },
+  { id: "sport-photo", cat: "sport",
+    query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q31629; wdt:P18 ?img. ${SL} FILTER(?sl >= 60) ${ART}`,
+    skip: (r) => /\(|sport$|^sports?\b/i.test(r.sLabel),
+    makers: [{ id: "sport-photo", kind: "image", cap: 60, q: ["Which sport is this?", "Name the sport being played.", "What's going on here?"] }] },
 ];
 
 // ---------------------------------------------------------------- building questions
 const COUNTRIES = new Set();  // modern sovereign states (normalized labels), filled by the first (capital) query
 const CONTINENT = new Map();  // normalized country label → continent, filled by the continent query
-function groupRows(src, rows) {
+export function groupRows(src, rows) {
   const by = new Map();
   for (const r of rows) {
     if (!r.s || !r.art || isQid(r.sLabel) || !r.sLabel || r.sLabel.length > 70) continue;
@@ -473,7 +507,7 @@ function chooseWrong(cands, n = 6) {
   return [...pickNear, ...rest].map((c) => c.label);
 }
 
-function makeQuestions(src, maker, groups) {
+export function makeQuestions(src, maker, groups) {
   const out = [];
   const diff = rankDifficulty(groups, src, maker);
   const base = (g, extra) => ({ id: `${maker.id}:${g.id}`, c: src.cat, t: maker.id, d: diff.get(g.id), src: g.art, ...extra });
@@ -514,8 +548,10 @@ function makeQuestions(src, maker, groups) {
   } else if (maker.kind === "image") {
     const withImg = groups.filter((g) => g.img && (!maker.minSl || g.sl >= maker.minSl));
     for (const g of withImg) {
-      const cands = withImg.filter((o) => o !== g && norm(o.label) !== norm(g.label))
+      const cands = withImg.filter((o) => o !== g && norm(o.label) !== norm(g.label)
+        && (!maker.sameValue || [...g.values.keys()].some((k) => o.values.has(k)))) // e.g. same gender for faces
         .map((o) => ({ label: capFirst(o.label), score: nearSubjects(src, g, o) }));
+      if (cands.length < 3) continue;
       out.push(base(g, { q: ask(g, g.label, g), a: capFirst(g.label), w: chooseWrong(cands), img: g.img, n: 4 }));
     }
   } else if (maker.kind === "year") {
