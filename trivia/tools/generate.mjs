@@ -82,6 +82,11 @@ async function sparql(body) {
 const ART = `OPTIONAL { ?art schema:about ?s; schema:isPartOf <https://en.wikipedia.org/>. }`; // optional = fast; rows without an English article are dropped in groupRows
 const VITAL = `{ ?s wdt:P5008 wd:Q6173448 } UNION { ?s wdt:P5008 wd:Q50087590 }`; // en.wikipedia Vital articles, levels 4 + 5
 const SL = `?s wikibase:sitelinks ?sl.`;
+// Filters for the famous-faces rounds.
+const NOT_POL = `FILTER NOT EXISTS { ?s wdt:P39 [] }`;                // held a political office
+const NOT_ATH = `FILTER NOT EXISTS { ?s wdt:P1532|wdt:P54 [] }`;     // plays for a team or a sporting nation
+const NOT_ARTS = `FILTER NOT EXISTS { ?s wdt:P106 ?x. VALUES ?x { wd:Q6625963 wd:Q49757 wd:Q214917 wd:Q1028181 wd:Q4964182
+  wd:Q901 wd:Q82594 wd:Q131524 wd:Q4773904 } }`; // novelist, poet, playwright, painter, philosopher, scientist, computer scientist, entrepreneur, anthropologist
 const COUNTRY = `?s wdt:P31 wd:Q3624078. FILTER NOT EXISTS { ?s wdt:P576 [] } FILTER NOT EXISTS { ?s wdt:P31 wd:Q3024240 }`;
 const IMG = (u) => (u ? u.replace(/^http:/, "https:") + "?width=640" : null);
 const TEAM = (s) => s.replace(/ (men's )?national (association )?football team$/i, "");
@@ -371,25 +376,31 @@ export const SOURCES = [
 
   // ----- Photo rounds: "who/what is this?" from Wikidata pictures (P18).
   // Famous faces: v = sex/gender, so wrong answers are always the same gender (sameValue); era = birth year.
+  // Wikidata occupations are loose (Fidel Castro "actor", Haruki Murakami "athlete"), so each round also
+  // checks a harder signal: record label/instrument for music, team/sporting nation for sport, office for history.
   { id: "face-music", cat: "music", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL} VALUES ?o { wd:Q177220 wd:Q639669 wd:Q753110 wd:Q2252262 wd:Q488205 }
-      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. FILTER EXISTS { ?s wdt:P264|wdt:P1303 [] } ${NOT_POL} ${NOT_ATH} ${NOT_ARTS}
+      ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "music-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this music star.", "Which musician is this?"] }] },
   { id: "face-film", cat: "film", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL} VALUES ?o { wd:Q33999 wd:Q10800557 wd:Q2526255 wd:Q245068 }
-      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${NOT_POL} ${NOT_ATH} ${NOT_ARTS}
+      ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "film-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this star.", "Which famous face is this?"] }] },
   { id: "face-sport", cat: "sport", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL}
       VALUES ?o { wd:Q937857 wd:Q3665646 wd:Q10833314 wd:Q11338576 wd:Q19204627 wd:Q11513337 wd:Q10843402 wd:Q10871364 wd:Q2309784 wd:Q12299841 wd:Q11303721 wd:Q10841764 }
-      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 70 && YEAR(?t) >= 1920) ${ART}`,
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. FILTER EXISTS { ?s wdt:P1532|wdt:P54 [] } ${NOT_ARTS}
+      ${SL} FILTER(?sl >= 70 && YEAR(?t) >= 1920) ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "sport-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this athlete.", "Which sports star is this?"] }] },
   { id: "face-hist", cat: "hist", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { wd:Q6173448 ^wdt:P5008 ?s. VALUES ?o { wd:Q82955 wd:Q116 wd:Q30461 wd:Q189290 wd:Q47064 wd:Q1097498 }
-      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${SL} FILTER(?sl >= 150 && YEAR(?t) >= 1500) ${ART}`,
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. ${NOT_ATH}
+      ${SL} FILTER(?sl >= 150 && YEAR(?t) >= 1500) ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "hist-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this famous figure from history.", "Whose portrait is this?"] }] },
   { id: "gemstone", cat: "sci",
