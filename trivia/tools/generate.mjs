@@ -813,7 +813,12 @@ const RELABEL = new Map(Object.entries({
   "Miley": "Miley Cyrus", "Allium sativum": "Garlic", "Lactuca sativa": "Lettuce", "Goryeo": "Korea",
 }));
 // Per-template relabels that would be wrong elsewhere.
-const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" } };
+const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" },
+  // Airports labelled by the town or region they sit in, not the city they serve.
+  "geo-airport": { "Guarulhos": "São Paulo", "Brandenburg": "Berlin", "Lombardy": "Milan", "Istočno Sarajevo": "Sarajevo",
+    "Freiburg im Breisgau": "Basel", "Mulhouse": "Basel", "Mansour": "Baghdad", "Denpasar": "Bali", "Madeira": "Funchal",
+    "Mallorca": "Palma de Mallorca", "Saint Paul": "Minneapolis", "Uppsala": "Stockholm", "Keflavík": "Reykjavík",
+    "Kuwait": "Kuwait City", "Bahrain": "Manama", "Malta": "Valletta", "Philipsburg": "Sint Maarten" } };
 // "Where is it from?" answers that are regions or historical states, not countries a player would pick.
 const REGIONS = new Set(["Levant", "Middle East", "Maghreb", "Bohemia", "Swabia", "Polish–Lithuanian Commonwealth",
   "Ancient Near East", "Ancient Greece", "Middle Eastern empires", "Indian subcontinent", "Central Europe", "Eastern Europe",
@@ -849,7 +854,12 @@ function relabelText(t) {
   for (const [k, v] of RELABEL) if (k.length >= 12 && t.includes(k)) t = t.split(k).join(v);
   return t;
 }
-const sameGroup = (a, b) => OVERLAP.some((g) => g.includes(a) && g.includes(b));
+// Flags that are near-identical at a glance: never offer one as a wrong answer for the other.
+const FLAG_TWINS = [["Chad", "Romania"], ["Indonesia", "Monaco"], ["Ireland", "Ivory Coast"],
+  ["Netherlands", "Luxembourg"], ["Guinea", "Mali"], ["Colombia", "Ecuador"], ["Senegal", "Mali"],
+  ["Australia", "New Zealand"], ["Slovenia", "Slovakia"], ["Qatar", "Bahrain"]];
+const sameGroup = (a, b, t) => OVERLAP.some((g) => g.includes(a) && g.includes(b))
+  || (t === "geo-flag" && FLAG_TWINS.some((g) => g.includes(a) && g.includes(b)));
 const wordIn = (needle, hay) => ` ${norm(hay)} `.includes(` ${norm(needle)} `);
 
 /** Fix labels, drop overlapping or duplicate wrong answers, and drop questions that give themselves away. */
@@ -873,17 +883,22 @@ export function polish(qs) {
     if (q.ai && q.wi) { // keep picture-per-answer maps aligned
       const pairs = [[q.a, q.ai], ...q.w.map((w, i) => [w, q.wi[i]])];
       q.a = relabel(q.a, q.t);
-      const keep = pairs.slice(1).map(([w, img]) => [relabel(w, q.t), img]).filter(([w], i, arr) => w !== q.a && !sameGroup(w, q.a) && !JUNK_WRONG.has(w)
+      const keep = pairs.slice(1).map(([w, img]) => [relabel(w, q.t), img]).filter(([w], i, arr) => w !== q.a && !sameGroup(w, q.a, q.t) && !JUNK_WRONG.has(w)
         && !(ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(w)) && arr.findIndex(([x]) => x === w) === i);
       q.w = keep.map(([w]) => w); q.wi = keep.map(([, img]) => img);
     } else {
       q.a = relabel(q.a, q.t);
-      q.w = [...new Set(q.w.map((w) => relabel(w, q.t)))].filter((w) => w !== q.a && !sameGroup(w, q.a) && !JUNK_WRONG.has(w)
+      q.w = [...new Set(q.w.map((w) => relabel(w, q.t)))].filter((w) => w !== q.a && !sameGroup(w, q.a, q.t) && !JUNK_WRONG.has(w)
         && !(ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(w)));
     }
     if (JUNK_ANSWER.has(q.a)) { drop(q, "junk answer"); continue; }
     if (ORIGIN_TEMPLATES.has(q.t) && REGIONS.has(q.a)) { drop(q, "region as origin"); continue; }
     q.q = relabelText(q.q).replace(/ cheese cheese\b/g, " cheese");
+    if (q.t === "geo-car") // "Jaguar Cars cars…", "Audi AG", "Lincoln Motor Company" → the plain brand name
+      q.q = q.q.replace(/ (Motor Cars|Motor Company|Motors|Cars|Automobiles?|Auto|Group|AG)(?= cars | come from)/, "");
+    if (q.t === "geo-landmark-country") // "This is Eiffel Tower." reads oddly without "the"
+      q.q = q.q.replace(/^This is (.+)\. Which country is it in\?$/, "Pictured: $1. Which country is it in?")
+        .replace(/^To visit (.+) \(pictured\), which country do you go to\?$/, "Which country would you visit to see $1 (pictured)?");
     if (q.note) q.note = relabelText(q.note);
     if (q.q && /^\p{Ll}/u.test(q.q)) q.q = q.q[0].toUpperCase() + q.q.slice(1);
     if (q.w.length < q.n - 1) { drop(q, "too few wrong answers"); continue; }
