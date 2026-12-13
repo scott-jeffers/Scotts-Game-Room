@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CATS, loadCurated, polish } from "./generate.mjs";
+import { CATS, loadCurated, polish, SOURCES, groupRows, makeQuestions } from "./generate.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA = join(HERE, "..", "data");
@@ -13,6 +13,18 @@ const check = (ok, msg) => { if (!ok) { fails++; console.error("✗", msg); } };
 // Hand-written questions load cleanly (loadCurated throws on malformed entries).
 const curated = await loadCurated();
 check(curated.length > 0, "no curated questions found");
+
+// Face photo questions only offer wrong answers of the same gender.
+{
+  const src = SOURCES.find((s) => s.id === "face-music");
+  const W = "http://www.wikidata.org/entity/";
+  const ppl = [["Ann", "female"], ["Bea", "female"], ["Cat", "female"], ["Dee", "female"], ["Ed", "male"], ["Fred", "male"], ["Gus", "male"], ["Hal", "male"], ["Ian", "male"]];
+  const rows = ppl.map(([n, g], i) => ({ s: W + "Q" + (900 + i), sLabel: n, v: W + (g === "male" ? "Q6581097" : "Q6581072"), vLabel: g,
+    img: "http://x/" + i + ".jpg", t: "1960-01-01T00:00:00Z", sl: String(100 + i), art: "https://en.wikipedia.org/wiki/" + n }));
+  const qs = makeQuestions(src, src.makers[0], groupRows(src, rows));
+  const sex = new Map(ppl);
+  check(qs.length === ppl.length && qs.every((q) => q.img && q.w.length >= 3 && q.w.every((w) => sex.get(w) === sex.get(q.a))), "face questions mix genders");
+}
 
 // polish() behaves.
 {
