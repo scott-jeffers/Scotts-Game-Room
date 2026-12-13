@@ -85,6 +85,7 @@ const SL = `?s wikibase:sitelinks ?sl.`;
 // Filters for the famous-faces rounds.
 const NOT_POL = `FILTER NOT EXISTS { ?s wdt:P39 [] }`;                // held a political office
 const NOT_ATH = `FILTER NOT EXISTS { ?s wdt:P1532|wdt:P54 [] }`;     // plays for a team or a sporting nation
+const NOT_WRITER = `FILTER NOT EXISTS { ?s wdt:P106 ?x. VALUES ?x { wd:Q6625963 wd:Q4964182 wd:Q901 wd:Q4773904 } }`; // music stars often paint or write poems too
 const NOT_ARTS = `FILTER NOT EXISTS { ?s wdt:P106 ?x. VALUES ?x { wd:Q6625963 wd:Q49757 wd:Q214917 wd:Q1028181 wd:Q4964182
   wd:Q901 wd:Q82594 wd:Q131524 wd:Q4773904 } }`; // novelist, poet, playwright, painter, philosopher, scientist, computer scientist, entrepreneur, anthropologist
 const COUNTRY = `?s wdt:P31 wd:Q3624078. FILTER NOT EXISTS { ?s wdt:P576 [] } FILTER NOT EXISTS { ?s wdt:P31 wd:Q3024240 }`;
@@ -309,8 +310,8 @@ export const SOURCES = [
       ?s wdt:P495 ?v. OPTIONAL { ?s wdt:P571 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "music-band-country", kind: "pick", q: [(s) => `Which country is ${s} from?`, (s) => `${s} first formed in which country?`] },
-      { id: "music-band-first", kind: "compare", cap: 45, q: ["Which band formed first?", "Which group got together earlier?"], lower: true, minDiff: 4, maxDiff: 40,
+      { id: "music-band-country", kind: "pick", cap: 50, q: [(s) => `Which country is ${s} from?`, (s) => `${s} first formed in which country?`] },
+      { id: "music-band-first", kind: "compare", cap: 20, q: ["Which band formed first?", "Which group got together earlier?"], lower: true, minDiff: 4, maxDiff: 40,
         note: (x) => `${x.label}: formed ${x.num}` },
     ] },
   { id: "album", cat: "music", era: true,
@@ -318,8 +319,8 @@ export const SOURCES = [
       ?s wdt:P175 ?v. OPTIONAL { ?s wdt:P577 ?t } ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [
-      { id: "music-album", cap: 120, kind: "pick", q: [(s) => `Who released the album “${s}”?`, (s) => `“${s}” is an album by…`, (s) => `Which artist is behind the album “${s}”?`] },
-      { id: "music-album-year", kind: "year", dPlus: 1, cap: 40, q: (s) => `In what year was the album “${s}” released?` },
+      { id: "music-album", cap: 60, kind: "pick", q: [(s) => `Who released the album “${s}”?`, (s) => `“${s}” is an album by…`, (s) => `Which artist is behind the album “${s}”?`] },
+      { id: "music-album-year", kind: "year", dPlus: 1, cap: 15, q: (s) => `In what year was the album “${s}” released?` },
     ] },
   { id: "song", cat: "music", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?w { wd:Q7366 wd:Q134556 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 35)
@@ -380,7 +381,7 @@ export const SOURCES = [
   // checks a harder signal: record label/instrument for music, team/sporting nation for sport, office for history.
   { id: "face-music", cat: "music", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?t ?sl ?art WHERE { ${VITAL} VALUES ?o { wd:Q177220 wd:Q639669 wd:Q753110 wd:Q2252262 wd:Q488205 }
-      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. FILTER EXISTS { ?s wdt:P264|wdt:P1303 [] } ${NOT_POL} ${NOT_ATH} ${NOT_ARTS}
+      ?s wdt:P31 wd:Q5; wdt:P106 ?o; wdt:P18 ?img; wdt:P21 ?v; wdt:P569 ?t. FILTER EXISTS { ?s wdt:P264|wdt:P1303 [] } ${NOT_POL} ${NOT_ATH} ${NOT_WRITER}
       ${SL} FILTER(?sl >= 90 && YEAR(?t) >= 1900) ${ART}`,
     num: (r) => yearOf(r.t),
     makers: [{ id: "music-face", kind: "image", sameValue: true, cap: 100, q: ["Who is this?", "Name this music star.", "Which musician is this?"] }] },
@@ -857,7 +858,7 @@ const RELABEL = new Map(Object.entries({
   "Keihanshin": "Osaka", "Samut Prakan": "Bangkok", "Eastern Norway": "Oslo", "West Chicago": "Chicago",
   "Mansfield": "Dallas", "Las Vegas Valley": "Las Vegas", "Metro Manila": "Manila", "Dallas-Fort Worth metroplex": "Dallas",
   // other awkward labels
-  "Miley": "Miley Cyrus", "Allium sativum": "Garlic", "Lactuca sativa": "Lettuce", "Goryeo": "Korea",
+  "Miley": "Miley Cyrus", "Billie Eillish": "Billie Eilish", "Allium sativum": "Garlic", "Lactuca sativa": "Lettuce", "Goryeo": "Korea",
 }));
 // Per-template relabels that would be wrong elsewhere.
 const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" },
@@ -889,7 +890,8 @@ const COMPARE_REPEAT = 3;
 // Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
 const TRIM = { "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
   "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
-  "hist-born": 20, "geo-skyscraper": 20, "music-album": 120, "art-painting": 120, "art-author": 150 }; // "Which band formed first? → The Beatles" at most this many times per template
+  "hist-born": 20, "geo-skyscraper": 20, "music-album": 60, "art-painting": 120, "art-author": 150,
+  "music-album-year": 15, "music-band-country": 50, "music-band-first": 20 }; // "Which band formed first? → The Beatles" at most this many times per template
 
 function relabel(x, t) {
   if (typeof x !== "string") return x;
