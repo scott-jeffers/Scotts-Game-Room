@@ -1,7 +1,8 @@
 name: Refresh trivia questions
 
 # Every night: pull fresh facts from Wikidata + Wikipedia, rotate some questions,
-# and prepare the next week's Daily Challenges. Commits only trivia/data/.
+# fetch pictures for hand-written questions, and prepare the next week's Daily Challenges.
+# Commits trivia/data/, trivia/pics/ and trivia/tools/retired.json.
 on:
   schedule:
     - cron: "17 7 * * *"   # ~2:17am US Eastern
@@ -23,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Fetch pictures for hand-written questions
+        run: node trivia/tools/fetch-pics.mjs
       - name: Generate questions
         run: node trivia/tools/generate.mjs
       - name: Check questions
@@ -31,7 +34,7 @@ jobs:
         run: |
           git config user.name "trivia-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add trivia/data trivia/tools
+          git add trivia/data trivia/tools trivia/pics
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Trivia: nightly question refresh $(date -u +%F)"
           for i in 1 2 3; do

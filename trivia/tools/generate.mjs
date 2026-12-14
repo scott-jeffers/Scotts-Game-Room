@@ -1037,20 +1037,38 @@ export async function loadCurated(dir = CURATED) {
       const key = (x) => String(x).trim().toLowerCase();
       if (q.w.some((w) => key(w) === key(q.a))) throw new Error(`${where}: answer is also a wrong answer`);
       if (new Set(q.w.map(key)).size !== q.w.length) throw new Error(`${where}: duplicate wrong answers`);
-      out.push(strip({ id, c, t: `cur-${c}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.w.length === 1 ? 2 : 4, f: q.f, src: q.src, sort: q.sort, cur: 1 }));
+      if (q.pic !== undefined && (typeof q.pic !== "string" || !q.pic.trim())) throw new Error(`${where}: pic must be a Wikipedia article title or "File:…"`);
+      out.push(strip({ id, c, t: `cur-${c}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.w.length === 1 ? 2 : 4, f: q.f, src: q.src, sort: q.sort, pic: q.pic, cur: 1 }));
     }
   }
   return out;
 }
 
-function mergeCurated(banks, curated, retired, stamp) {
+/** File name (without .jpg) of a hand-written question's picture in trivia/pics/. Hashed so it doesn't give the answer away. */
+export function picKey(q) {
+  let h = 2166136261;
+  for (const ch of `${q.id}|${q.pic}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+function mergeCurated(banks, curated, retired, stamp, credits = {}) {
   const added = new Map(Object.values(banks).flat().filter((q) => q.cur).map((q) => [q.id, q]));
   for (const c of Object.keys(banks)) banks[c] = banks[c].filter((q) => !q.cur);
-  for (const q of curated) {
-    if (retired.has(q.id)) continue;
+  let noPic = 0;
+  for (const q0 of curated) {
+    if (retired.has(q0.id)) continue;
+    const { pic, ...q } = q0;
+    if (pic) {
+      // Picture questions only go in once tools/fetch-pics.mjs has saved their picture.
+      const key = picKey(q0);
+      if (!credits[key]) { noPic++; continue; }
+      q.img = `/trivia/pics/${key}.jpg`;
+      q.ni = 1;
+    }
     const old = added.get(q.id);
     banks[q.c].push({ ...q, added: old?.added || stamp, ...(old?.liked ? { liked: 1 } : {}) });
   }
+  return noPic;
 }
 
 async function main() {
@@ -1114,8 +1132,9 @@ async function main() {
 
   // Hand-written questions (always kept; players can still retire them with flags).
   const curated = await loadCurated();
-  mergeCurated(banks, curated, retired, stamp);
-  report.push(`· curated: ${curated.length} hand-written questions`);
+  const credits = JSON.parse(await readFile(join(HERE, "..", "pics", "credits.json"), "utf8").catch(() => "{}"));
+  const noPic = mergeCurated(banks, curated, retired, stamp, credits);
+  report.push(`· curated: ${curated.length} hand-written questions (${noPic} waiting for a picture)`);
 
   // What players told us.
   const stats = OFFLINE ? new Map() : await loadStats();
@@ -1134,7 +1153,7 @@ async function main() {
 
   // Mark questions that can't be asked without their picture ("Which dog breed is this?").
   const IMAGE_ONLY = new Set(SOURCES.flatMap((src) => src.makers.filter((m) => m.kind === "image").map((m) => m.id)));
-  for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t)) q.ni = 1; else delete q.ni; }
+  for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t) || (q.cur && q.img)) q.ni = 1; else delete q.ni; }
 
   // Clean-ups: labels, overlapping answers, give-aways, removed templates.
   const why = {};

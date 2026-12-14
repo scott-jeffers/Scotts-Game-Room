@@ -75,6 +75,24 @@ for (const c of Object.keys(CATS)) {
   }
 }
 check(meta.total === total, `meta total ${meta.total} ≠ ${total}`);
+// Hand-written picture questions point at a picture we actually have, with a credit.
+{
+  const { access } = await import("node:fs/promises");
+  const credits = JSON.parse(await readFile(join(HERE, "..", "pics", "credits.json"), "utf8").catch(() => "{}"));
+  for (const c of Object.keys(CATS)) {
+    const { questions } = JSON.parse(await readFile(join(DATA, `${c}.json`), "utf8"));
+    for (const q of questions.filter((q) => q.cur && q.img)) {
+      const key = q.img.replace(/^\/trivia\/pics\/|\.jpg$/g, "");
+      check(credits[key], `${q.id}: picture has no credit`);
+      check(await access(join(HERE, "..", "pics", `${key}.jpg`)).then(() => true, () => false), `${q.id}: picture file missing`);
+    }
+  }
+  // No one style crowds out the rest: picture questions under half of any category's hand-written ones.
+  const byCat = {};
+  for (const q of curated) { byCat[q.c] ??= [0, 0]; byCat[q.c][0]++; if (q.pic) byCat[q.c][1]++; }
+  for (const [c, [n, p]] of Object.entries(byCat)) check(p <= n / 2, `${c}: ${p} of ${n} hand-written questions are picture questions`);
+}
+
 const retired = JSON.parse(await readFile(join(HERE, "retired.json"), "utf8"));
 for (const id of retired) check(!ids.has(id), `retired question still in bank: ${id}`);
 
