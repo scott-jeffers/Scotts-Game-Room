@@ -6,12 +6,14 @@
 //   "pic": "Sagrada Família"          → the lead image of that English Wikipedia article
 //   "pic": "File:Mona Lisa.jpg"       → that exact file on Wikimedia Commons
 // Only freely licensed files on Wikimedia Commons are used (never Wikipedia's local "fair use" images).
-// Each picture is saved ~640px wide as pics/<hash>.jpg (the name doesn't give the answer away) and
+// Each picture is saved as a JPEG up to 640px as pics/<hash>.jpg (the name doesn't give the answer away) and
 // credited in pics/credits.json, which the Photo credits page lists. Pictures already fetched are kept.
 // Questions whose picture can't be found are listed in pics/missing.json and left out of the game.
 import { readFile, writeFile, mkdir, access, readdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { loadCurated, picKey } from "./generate.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +21,7 @@ const PICS = join(HERE, "..", "pics");
 const CREDITS = join(PICS, "credits.json");
 const MISSING = join(PICS, "missing.json");
 const UA = "ScottsGameRoomTrivia/1.0 (https://github.com/scott-jeffers/scotts-game-room; picture fetcher)";
-const WIDTH = 640;
+const WIDTH = 500; // Commons serves standard thumbnail widths; bigger ones get rounded up to 960
 const NON_FREE = /fair use|non-free|copyrighted|all rights reserved/i;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +60,16 @@ async function commonsInfo(file) {
     license, licenseUrl: m.LicenseUrl?.value || "", page: ii.descriptionurl };
 }
 
+/** Re-encode as a ≤640px JPEG with ImageMagick when it's installed (it is on GitHub's Ubuntu runners). */
+async function shrink(file) {
+  for (const cmd of ["magick", "convert"]) {
+    try {
+      await promisify(execFile)(cmd, [file + "[0]", "-background", "white", "-flatten", "-resize", "640x640>", "-quality", "80", "-strip", "jpg:" + file]);
+      return;
+    } catch (e) { if (e.code !== "ENOENT") return; }
+  }
+}
+
 async function main() {
   await mkdir(PICS, { recursive: true });
   const credits = JSON.parse(await readFile(CREDITS, "utf8").catch(() => "{}"));
@@ -75,6 +87,7 @@ async function main() {
       const res = await fetch(info.url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
       if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
       await writeFile(out, Buffer.from(await res.arrayBuffer()));
+      await shrink(out);
       credits[key] = { pic: q.pic, file: file.replace(/^File:/, ""), ...info, url: undefined };
       got++;
     } catch (e) { missing[q.id] = `${q.pic}: ${e.message}`; }

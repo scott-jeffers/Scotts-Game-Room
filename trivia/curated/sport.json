@@ -133,7 +133,7 @@
 {"id": "p-mcg", "d": 3, "q": "This 100,000-seat ground hosts cricket in summer and Australian rules football in winter. Which city?", "a": "Melbourne", "w": ["Sydney", "Perth", "Adelaide"], "pic": "Melbourne Cricket Ground"},
 {"id": "p-lords", "d": 3, "q": "Cricket fans call this London ground 'the Home of Cricket'. What is it called?", "a": "Lord's", "w": ["The Oval", "Old Trafford", "Edgbaston"], "pic": "Lord's"},
 {"id": "p-centre-court", "d": 2, "q": "Players must wear almost all white on this grass court. Which tournament?", "a": "Wimbledon", "w": ["US Open", "French Open", "Australian Open"], "pic": "Centre Court"},
-{"id": "p-monaco-gp", "d": 2, "q": "Cars race through a tunnel and past yachts on this street circuit. Where is it?", "a": "Monaco", "w": ["Singapore", "Baku", "Las Vegas"], "pic": "Circuit de Monaco"},
+{"id": "p-monaco-gp", "d": 2, "q": "Cars race through a tunnel and past yachts on this street circuit. Where is it?", "a": "Monaco", "w": ["Singapore", "Baku", "Las Vegas"]},
 {"id": "p-st-andrews", "d": 3, "q": "Golf has been played on this links for about 600 years, and the Swilcan Bridge crosses its 18th hole. Which course is it?", "a": "The Old Course, St Andrews", "w": ["Augusta National", "Pebble Beach", "Royal Birkdale"], "pic": "Old Course at St Andrews"},
 {"id": "p-madison-square", "d": 3, "q": "Ali and Frazier's 'Fight of the Century' took place in this arena in 1971. Which city?", "a": "New York", "w": ["Las Vegas", "Chicago", "Philadelphia"], "pic": "Madison Square Garden"},
 {"id": "p-birds-nest", "d": 2, "q": "Nicknamed the 'Bird's Nest', this stadium hosted the Olympics in 2008. Which city?", "a": "Beijing", "w": ["Shanghai", "Tokyo", "Seoul"], "pic": "Beijing National Stadium"},
