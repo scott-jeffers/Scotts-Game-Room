@@ -850,7 +850,7 @@ function buildDaily(bankAll, daily, stamp) {
 
 // ---------------------------------------------------------------- clean-ups
 // Templates that were removed (their old questions are purged from the bank).
-const REMOVED_TEMPLATES = new Set(["music-composer-born"]);
+const REMOVED_TEMPLATES = new Set(["music-composer-born", "geo-airport", "geo-car"]); // airports and car makers: Scott, 2026-12-14
 // Wikidata labels that read oddly in a quiz.
 const RELABEL = new Map(Object.entries({
   "People's Republic of China": "China", "Kingdom of the Netherlands": "Netherlands", "Kingdom of Denmark": "Denmark",
@@ -971,7 +971,50 @@ export function polish(qs) {
     }
     out.push(q);
   }
-  return { qs: out, why };
+  return { qs: onceEach(out, drop), why };
+}
+
+// Landmarks that overlap (one sits inside the other, or photos of one show the other): never offer them against each other.
+const LANDMARK_TWINS = [["Thebes", "Luxor Temple", "Karnak Temple Complex", "Valley of the Kings"], ["Great Pyramid of Giza", "The Great Sphinx"],
+  ["Teotihuacan", "Pyramid of the Sun"], ["Hermitage Museum", "Winter Palace"], ["Santiago de Compostela Cathedral", "Way of Saint James"],
+  ["Al-Aqsa Mosque", "Dome of the Rock", "Western Wall", "Walls of Jerusalem"]];
+const LANDMARK_NOT_NAMED = new Set(["Thebes", "Walls of Jerusalem"]); // a city / a wall circuit, not one thing you'd recognise
+const theCountry = (c) => /^(United |Netherlands|Philippines|Czech Republic|Dominican Republic|Central African)/.test(c) ? `the ${c}` : c;
+
+/**
+ * Ask each fact once:
+ * - capitals: either "What is the capital of X?" or "X (pictured) is the capital of which country?", half each.
+ * - landmarks: where the country has 3+ other landmarks in the bank, "You're in Egypt. Which landmark is this?" with
+ *   wrong answers from the same country (and the plain "which country?" version is dropped); otherwise only the
+ *   "which country?" version is kept.
+ */
+function onceEach(qs, drop) {
+  // Every decision depends only on the question itself, so running this again on an already-polished bank changes nothing.
+  const sid = (q) => q.id.slice(q.id.indexOf(":") + 1);
+  const country = new Map(qs.filter((q) => q.t === "geo-landmark-country").map((q) => [sid(q), q.a]));
+  for (const q of qs) if (q.t === "geo-landmark" && q.lc) country.set(sid(q), q.lc);
+  const inCountry = {};
+  for (const q of qs) if (q.t === "geo-landmark" && country.has(sid(q))) (inCountry[country.get(sid(q))] ||= []).push(q.a);
+  const twins = (a, b) => LANDMARK_TWINS.some((g) => g.includes(a) && g.includes(b));
+  const named = new Set();
+  const out = [];
+  for (let q of qs) {
+    if (q.t === "geo-capital" || q.t === "geo-capital-rev") {
+      if ((hashStr(sid(q)) % 2 === 1) !== (q.t === "geo-capital-rev")) { drop(q, "capital asked the other way"); continue; }
+    }
+    if (q.t === "geo-landmark") {
+      const c = country.get(sid(q));
+      const peers = c && !LANDMARK_NOT_NAMED.has(q.a) ? inCountry[c].filter((x) => x !== q.a && !twins(x, q.a) && !LANDMARK_NOT_NAMED.has(x)) : [];
+      if (peers.length < 3) { drop(q, "landmark asked by country instead"); continue; }
+      const lead = [`You're in ${theCountry(c)}. Which landmark is this?`, `A holiday snap from ${theCountry(c)}. Where was it taken?`,
+        `Somewhere in ${theCountry(c)}… which famous place is this?`][hashStr(q.id) % 3];
+      // Same-country wrong answers make it harder; the game picks 3 of the peers at random.
+      q = { ...q, q: lead, w: peers, d: q.lc ? q.d : Math.min(3, q.d + 1), lc: c };
+      named.add(sid(q));
+    }
+    out.push(q);
+  }
+  return out.filter((q) => q.t !== "geo-landmark-country" || !named.has(sid(q)) || (drop(q, "landmark asked by name instead"), false));
 }
 
 // ---------------------------------------------------------------- hand-written questions
