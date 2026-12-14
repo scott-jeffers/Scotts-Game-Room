@@ -189,5 +189,15 @@
 {"id": "saturn-rings-young", "d": 3, "q": "Saturn's rings are mostly made of what?", "a": "Chunks of ice", "w": ["Gas", "Dust only", "Metal", "Liquid water"]},
 {"id": "oxygen-colour", "d": 3, "q": "Liquid oxygen is what colour?", "a": "Pale blue", "w": ["Clear", "Green", "Silver", "Red"]},
 {"id": "gold-edible", "d": 2, "q": "Can you eat pure gold?", "a": "Yes, it passes through you harmlessly", "w": ["No, it's poisonous", "Only in tiny doses or you die", "Only if heated"]},
-{"id": "glass-sand-lightning", "d": 3, "q": "When lightning strikes sand, it can make tubes of natural glass called what?", "a": "Fulgurites", "w": ["Obsidians", "Geodes", "Stalactites", "Tektites"]}
+{"id": "glass-sand-lightning", "d": 3, "q": "When lightning strikes sand, it can make tubes of natural glass called what?", "a": "Fulgurites", "w": ["Obsidians", "Geodes", "Stalactites", "Tektites"]},
+{"id": "tungsten-w", "d": 3, "q": "Which element's symbol, W, comes from its old German name \"wolfram\"?", "a": "Tungsten", "w": ["Wolfium", "Tin", "Zinc", "Bismuth"]},
+{"id": "lead-plumber", "d": 3, "q": "Lead's symbol, Pb, comes from the Latin plumbum. Which job is named after it?", "a": "Plumber", "w": ["Painter", "Blacksmith", "Plasterer", "Potter"], "f": "Roman water pipes were made of lead."},
+{"id": "titan-atmosphere", "d": 2, "q": "Which moon has a thicker atmosphere than Earth?", "a": "Titan", "w": ["Europa", "Io", "Ganymede", "Our Moon"]},
+{"id": "io-volcanoes", "d": 3, "q": "Jupiter's moon Io holds which Solar System record?", "a": "Most volcanically active world", "w": ["Coldest surface", "Biggest moon", "Fastest spin", "Most water"]},
+{"id": "triton-backwards", "d": 3, "q": "Triton, a big moon that orbits its planet backwards, belongs to which planet?", "a": "Neptune", "w": ["Uranus", "Saturn", "Jupiter", "Mars"], "f": "It was probably a captured dwarf planet, like Pluto."},
+{"id": "orca-dolphin", "d": 2, "q": "The orca, or killer whale, is actually the largest species of what?", "a": "Dolphin", "w": ["Shark", "Porpoise", "Seal", "Baleen whale"]},
+{"id": "koala-marsupial", "d": 1, "q": "A koala isn't a bear. What is it?", "a": "A marsupial", "w": ["A rodent", "A primate", "A reptile", "A type of sloth"]},
+{"id": "bats-share", "d": 3, "q": "Roughly what share of all mammal species are bats?", "a": "About 1 in 5", "w": ["About 1 in 100", "About 1 in 50", "About half", "About 1 in 20"]},
+{"id": "cat-clowder", "d": 3, "q": "What is a group of cats called?", "a": "A clowder", "w": ["A pride", "A murder", "A pack", "A parliament"]},
+{"id": "calico-female", "d": 3, "q": "Why are nearly all calico cats female?", "a": "The orange and black colours are carried on the X chromosome", "w": ["Male calicos are hunted by other cats", "Breeders only keep females", "The pattern fades on males", "It's a myth: half are male"]}
 ]

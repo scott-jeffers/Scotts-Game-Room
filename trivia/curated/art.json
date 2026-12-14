@@ -165,5 +165,11 @@
 {"id": "wind-willows", "d": 2, "q": "In The Wind in the Willows, which character is obsessed with motor cars?", "a": "Mr. Toad", "w": ["Ratty", "Mole", "Badger", "Otter"]},
 {"id": "anne-frank-diary", "d": 2, "q": "Anne Frank wrote her diary entries as letters addressed to whom?", "a": "Kitty", "w": ["Annie", "Peter", "Margot", "Liesl"]},
 {"id": "little-women-sisters", "d": 2, "q": "Which of these is NOT one of the March sisters in Little Women?", "a": "Lizzie", "w": ["Meg", "Jo", "Beth", "Amy"]},
-{"id": "gulliver-lilliput", "d": 1, "q": "In Gulliver's Travels, the people of Lilliput are famous for being what?", "a": "Tiny", "w": ["Giant", "Talking horses", "Invisible", "Flying"]}
+{"id": "gulliver-lilliput", "d": 1, "q": "In Gulliver's Travels, the people of Lilliput are famous for being what?", "a": "Tiny", "w": ["Giant", "Talking horses", "Invisible", "Flying"]},
+{"id": "salinger-recluse", "d": 2, "q": "Which author became famously reclusive after The Catcher in the Rye, publishing nothing new after 1965?", "a": "J. D. Salinger", "w": ["Harper Lee", "Thomas Pynchon", "Cormac McCarthy", "Jack Kerouac"]},
+{"id": "harper-lee-gap", "d": 3, "q": "Harper Lee published To Kill a Mockingbird in 1960. How long until her next novel came out?", "a": "55 years", "w": ["2 years", "10 years", "25 years", "It never did"], "f": "Go Set a Watchman, written before Mockingbird, appeared in 2015."},
+{"id": "austen-anon", "d": 2, "q": "How was Jane Austen credited on her novels in her lifetime?", "a": "She wasn't: they said \"By a Lady\"", "w": ["Under her full name", "As J. Austen", "Under a man's name", "As \"Miss A.\""]},
+{"id": "carrie-trash", "d": 2, "q": "Stephen King's first published novel, Carrie, was rescued from where?", "a": "The trash can, by his wife", "w": ["A publisher's slush pile", "A house fire", "A lost suitcase", "A school locker"]},
+{"id": "michelangelo-sculptor", "d": 2, "q": "Michelangelo painted the Sistine ceiling, but what did he call himself?", "a": "A sculptor", "w": ["A painter", "An architect", "A poet", "A priest"], "f": "He signed letters \"Michelangelo, sculptor\" while painting the chapel."},
+{"id": "mousetrap", "d": 2, "q": "Which Agatha Christie play has run in London's West End since 1952?", "a": "The Mousetrap", "w": ["Murder on the Orient Express", "And Then There Were None", "Witness for the Prosecution", "Death on the Nile"], "f": "It's the world's longest-running play, paused only for the 2020 pandemic."}
 ]

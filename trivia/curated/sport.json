@@ -114,5 +114,14 @@
 {"id": "messi-hgh", "d": 2, "q": "As a boy, Messi moved to Barcelona partly because the club agreed to pay for what?", "a": "His growth hormone treatment", "w": ["His school fees", "A house for his family", "Football boots", "His sister's college"]},
 {"id": "pele-name", "d": 3, "q": "Pelé's real first name was what?", "a": "Edson", "w": ["Pedro", "Paulo", "Eduardo", "Ronaldo"]},
 {"id": "wimbledon-white", "d": 2, "q": "What must players at Wimbledon almost entirely wear?", "a": "White", "w": ["Green", "Purple", "Any colour", "Black"]},
-{"id": "golf-hole-in-one", "d": 3, "q": "Roughly what are the odds of an average amateur golfer making a hole-in-one on a par 3?", "a": "About 1 in 12,500", "w": ["About 1 in 50", "About 1 in 500", "About 1 in 1 million", "About 1 in 100"]}
+{"id": "golf-hole-in-one", "d": 3, "q": "Roughly what are the odds of an average amateur golfer making a hole-in-one on a par 3?", "a": "About 1 in 12,500", "w": ["About 1 in 50", "About 1 in 500", "About 1 in 1 million", "About 1 in 100"]},
+{"id": "williams-compton", "d": 3, "q": "Venus and Serena Williams learned tennis on public courts in which LA-area city?", "a": "Compton", "w": ["Beverly Hills", "Malibu", "Santa Monica", "Pasadena"]},
+{"id": "bannister-student", "d": 3, "q": "When Roger Bannister ran the first sub-four-minute mile in 1954, what was his day job?", "a": "Medical student", "w": ["Postman", "Professional athlete", "Army officer", "Schoolteacher"], "f": "He trained in his lunch breaks and later became a neurologist."},
+{"id": "ruth-pitcher", "d": 2, "q": "Babe Ruth began his Major League career as what?", "a": "A star pitcher", "w": ["A catcher", "A batboy", "A team manager", "A shortstop"]},
+{"id": "golden-slam", "d": 3, "q": "Who is the only player to win all four tennis majors and Olympic gold in the same year?", "a": "Steffi Graf", "w": ["Serena Williams", "Martina Navratilova", "Novak Djokovic", "Rod Laver"], "f": "She did it in 1988, the \"Golden Slam\"."},
+{"id": "pele-world-cups", "d": 2, "q": "How many World Cups did Pelé win as a player?", "a": "3", "w": ["1", "2", "4", "5"], "sort": 1},
+{"id": "foreman-grill", "d": 1, "q": "Boxing champion George Foreman later made a fortune selling what?", "a": "Grills", "w": ["Boxing gloves", "Sports drinks", "Running shoes", "Vitamins"]},
+{"id": "ronaldo-name", "d": 2, "q": "Cristiano Ronaldo was named after which famous person?", "a": "Ronald Reagan", "w": ["Ronaldo Nazário", "Ronald McDonald", "Ronaldinho", "Ronnie Wood"], "f": "His father was a fan of Reagan the actor."},
+{"id": "kobe-name", "d": 2, "q": "Kobe Bryant was named after what?", "a": "A type of Japanese beef", "w": ["A Japanese city his parents visited", "His grandfather", "A jazz musician", "A basketball coach"]},
+{"id": "thorpe-medals", "d": 3, "q": "Jim Thorpe lost his 1912 Olympic gold medals because he had once done what?", "a": "Played semi-pro baseball for a little pay", "w": ["Failed a drug test", "Competed under a false name", "Skipped the medal ceremony", "Insulted the King of Sweden"], "f": "The IOC fully restored him as champion in 2022, 69 years after his death."}
 ]
