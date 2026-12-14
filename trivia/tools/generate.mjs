@@ -865,6 +865,8 @@ const RELABEL = new Map(Object.entries({
 }));
 // Per-template relabels that would be wrong elsewhere.
 const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" },
+  "geo-currency": { "Bir": "Birr", "Argentine convertible peso": "Argentine peso", "Nuevo sol": "Sol", "Korean mun": "South Korean won",
+    "Peso": "Mexican peso", "Renminbi": "Renminbi (yuan)", "Sovereign bolivar": "Bolívar", "New shekel": "Shekel" },
   // Airports labelled by the town or region they sit in, not the city they serve.
   "geo-airport": { "Guarulhos": "São Paulo", "Brandenburg": "Berlin", "Lombardy": "Milan", "Istočno Sarajevo": "Sarajevo",
     "Freiburg im Breisgau": "Basel", "Mulhouse": "Basel", "Mansour": "Baghdad", "Denpasar": "Bali", "Madeira": "Funchal",
@@ -890,9 +892,11 @@ const OVERLAP = [
 // Templates whose question deliberately lists the options ("a mammal, bird, reptile, fish…?").
 const LISTS_OPTIONS = new Set(["sci-class"]);
 const COMPARE_REPEAT = 3;
+// In these trimmed templates, keep at most this many questions with the same answer ("Euro" was the answer 25 times).
+const TRIM_SAME_ANSWER = { "geo-continent": 8, "geo-currency": 4 };
 // Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
 // 2026-12-14 same-y pass: the biggest flat look-up templates, cut to their most famous (easiest / most liked) items.
-const TRIM = { "film-director": 90, "hist-nobel": 50, "sport-athlete": 80, "sci-class": 35, "sci-moon": 30, "sci-cat": 35,
+const TRIM = { "geo-continent": 40, "geo-currency": 50, "film-director": 90, "hist-nobel": 50, "sport-athlete": 80, "sci-class": 35, "sci-moon": 30, "sci-cat": 35,
   "hist-war": 30, "film-game-publisher": 30, "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
   "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
   "hist-born": 20, "geo-skyscraper": 20, "music-album": 60, "art-painting": 120, "art-author": 150,
@@ -926,7 +930,10 @@ export function polish(qs) {
   for (const [t, n] of Object.entries(TRIM)) {
     const of = qs.filter((q) => q.t === t);
     if (of.length <= n) continue;
-    const keep = new Set([...of].sort((a, b) => (b.liked || 0) - (a.liked || 0) || a.d - b.d || (a.id < b.id ? -1 : 1)).slice(0, n).map((q) => q.id));
+    const byAns = {};
+    const keep = new Set([...of].sort((a, b) => (b.liked || 0) - (a.liked || 0) || a.d - b.d || (a.id < b.id ? -1 : 1))
+      .filter((q) => !TRIM_SAME_ANSWER[t] || (byAns[q.a] = (byAns[q.a] || 0) + 1) <= TRIM_SAME_ANSWER[t])
+      .slice(0, n).map((q) => q.id));
     for (const q of of) if (!keep.has(q.id)) trimmed.add(q.id);
   }
   for (let q of qs) {
