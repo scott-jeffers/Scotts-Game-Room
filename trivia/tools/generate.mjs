@@ -829,8 +829,10 @@ function buildDaily(bankAll, daily, stamp) {
     const used = { cat: {}, t: {} };
     const plan = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
     for (const d of plan) {
-      // Prefer questions players liked, then ones with a picture.
-      const cands = shuffle(pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]))
+      // About half the Daily is hand-written; the rest prefers questions players liked, then ones with a picture.
+      const all = pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]);
+      const cur = all.filter((q) => q.cur);
+      const cands = shuffle(cur.length && Math.random() < 0.5 ? cur : all)
         .sort((a, b) => (b.liked || 0) - (a.liked || 0) || (b.img || b.ai ? 1 : 0) - (a.img || a.ai ? 1 : 0));
       const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))]) || shuffle(pool.filter((x) => !pick.includes(x)))[0];
       if (!q) break;
@@ -859,6 +861,7 @@ const RELABEL = new Map(Object.entries({
   "Mansfield": "Dallas", "Las Vegas Valley": "Las Vegas", "Metro Manila": "Manila", "Dallas-Fort Worth metroplex": "Dallas",
   // other awkward labels
   "Miley": "Miley Cyrus", "Billie Eillish": "Billie Eilish", "Allium sativum": "Garlic", "Lactuca sativa": "Lettuce", "Goryeo": "Korea",
+  "Niki pls": "Niki Lauda", // vandalised Wikidata label
 }));
 // Per-template relabels that would be wrong elsewhere.
 const TEMPLATE_RELABEL = { "food-dish": { "Ottoman Empire": "Turkey" },
@@ -888,7 +891,9 @@ const OVERLAP = [
 const LISTS_OPTIONS = new Set(["sci-class"]);
 const COMPARE_REPEAT = 3;
 // Templates that get samey or obscure in bulk: keep only the best-known few (players' favourites first).
-const TRIM = { "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
+// 2026-12-14 same-y pass: the biggest flat look-up templates, cut to their most famous (easiest / most liked) items.
+const TRIM = { "film-director": 90, "hist-nobel": 50, "sport-athlete": 80, "sci-class": 35, "sci-moon": 30, "sci-cat": 35,
+  "hist-war": 30, "film-game-publisher": 30, "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
   "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
   "hist-born": 20, "geo-skyscraper": 20, "music-album": 60, "art-painting": 120, "art-author": 150,
   "music-album-year": 15, "music-band-country": 50, "music-band-first": 20 }; // "Which band formed first? → The Beatles" at most this many times per template

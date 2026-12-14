@@ -70,11 +70,16 @@ export function prepare(q, r = Math.random) {
  * Pick `count` questions from `bank`: difficulty ramps easy → hard, categories and
  * templates are spread out, and recently seen questions are avoided when possible.
  */
+/** How much more often a hand-written question is drawn than a generated one. */
+export const CUR_WEIGHT = 2.5;
+
 export function pickSet(bank, count, { cats = null, seen = new Set(), r = Math.random, ramp = true } = {}) {
   let pool = bank.filter((q) => !cats || cats.includes(q.c));
   const fresh = pool.filter((q) => !seen.has(q.id));
   if (fresh.length >= count * 3) pool = fresh;
-  pool = shuffle(pool, r);
+  // Hand-written questions count CUR_WEIGHT times in the draw, so the generated look-up templates
+  // ("Who directed…?", "Which country's flag…?") don't make up most of every game.
+  pool = pool.map((q) => [Math.pow(r() || 1e-9, 1 / (q.cur ? CUR_WEIGHT : 1)), q]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   const out = [];
   const lastT = [];
   const catCount = {};
