@@ -14,13 +14,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { loadCurated, picKey } from "./generate.mjs";
+import { loadCurated, picKey, userAgent } from "./generate.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PICS = join(HERE, "..", "pics");
 const CREDITS = join(PICS, "credits.json");
 const MISSING = join(PICS, "missing.json");
-const UA = "ScottsGameRoomTrivia/1.0 (https://github.com/scott-jeffers/scotts-game-room; picture fetcher)";
+const UA = userAgent("picture fetcher");
 const WIDTH = 500; // Commons serves standard thumbnail widths; bigger ones get rounded up to 960
 const NON_FREE = /fair use|non-free|copyrighted|all rights reserved/i;
 
