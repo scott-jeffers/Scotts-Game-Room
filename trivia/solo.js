@@ -112,7 +112,7 @@ async function showHub() {
   if (done) tickNextIn();
   loadMeta().then((m) => {
     const f = app.querySelector("#foot");
-    if (f) f.innerHTML = `${fmt(m.total)} questions · updated ${prettyDate(m.updated)}<br>From <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> (CC0), <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA) &amp; hand-picked questions`;
+    if (f) f.innerHTML = `${fmt(m.total)} questions · updated ${prettyDate(m.updated)}<br>From <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> (CC0), <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA) &amp; hand-picked questions · <a href="credits.html">Photo credits</a>`;
   }).catch(() => {});
   renderBoard(today, app.querySelector("#board"));
 }

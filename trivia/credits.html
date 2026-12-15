@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Photo credits · Trivia · Nightly Table</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <link rel="stylesheet" href="trivia.css">
+  <style>
+    .credits { max-width: 720px; margin: 0 auto; padding: 16px; }
+    .credits li { display: flex; gap: 12px; align-items: center; margin: 10px 0; }
+    .credits img { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; flex: none; }
+    .credits ul { list-style: none; padding: 0; }
+  </style>
+</head>
+<body>
+  <main class="credits">
+    <p><a href="./">← Trivia</a></p>
+    <h1>Photo credits</h1>
+    <p class="muted">Pictures in the hand-written questions come from Wikimedia Commons under free licences. Thank you to everyone who shared them.</p>
+    <ul id="list"><li class="muted">Loading…</li></ul>
+  </main>
+  <script type="module">
+    import { esc } from "./common.js";
+    const list = document.getElementById("list");
+    fetch("pics/credits.json").then((r) => r.json()).then((c) => {
+      const rows = Object.entries(c).sort((a, b) => a[1].file.localeCompare(b[1].file));
+      list.innerHTML = rows.length ? rows.map(([k, p]) => `<li><img src="pics/${esc(k)}.jpg" alt="" loading="lazy">
+        <span><a href="${esc(p.page)}" target="_blank" rel="noopener">${esc(p.file)}</a><br>
+        <span class="muted small">${esc(p.author)} · ${p.licenseUrl ? `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener">${esc(p.license)}</a>` : esc(p.license)}</span></span></li>`).join("")
+        : `<li class="muted">No photos yet.</li>`;
+    }).catch(() => { list.innerHTML = `<li class="muted">Couldn't load the credits.</li>`; });
+  </script>
+</body>
+</html>
