@@ -160,19 +160,57 @@ export const SOURCES = [
       (s) => `${s} cars were first built in which country?`] }] },
   { id: "country-pop", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?flag ?sl ?art WHERE { ${COUNTRY} ?s wdt:P1082 ?num. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
-    makers: [{ id: "geo-pop", kind: "compare", choiceImg: "flag", cap: 70, q: ["Which country has more people?", "Which country has the bigger population?"], ratio: 1.5,
+    makers: [{ id: "geo-pop", kind: "compare", choiceImg: "flag", cap: 150, q: ["Which country has more people?", "Which country has the bigger population?"], ratio: 1.5,
       note: (x) => `${x.label}: about ${fmtPop(x.num)}` }] },
   { id: "mountain-height", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q8502; p:P2044/psn:P2044/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
-    makers: [{ id: "geo-mountain", kind: "compare", choiceImg: "s", q: ["Which mountain is taller?", "Which peak rises higher?"], ratio: 1.1, cap: 40,
+    makers: [{ id: "geo-mountain", kind: "compare", choiceImg: "s", q: ["Which mountain is taller?", "Which peak rises higher?"], ratio: 1.1, cap: 120,
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "river-length", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q4022; p:P2043/psn:P2043/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P18 ?img } ${SL} ${ART}`,
-    makers: [{ id: "geo-river", kind: "compare", choiceImg: "s", cap: 60, q: ["Which river is longer?", "Which river runs further?"], ratio: 1.25,
+    makers: [{ id: "geo-river", kind: "compare", choiceImg: "s", cap: 120, q: ["Which river is longer?", "Which river runs further?"], ratio: 1.25,
       note: (x) => `${x.label}: ${fmtNum(x.num / 1000)} km` }] },
   { id: "skyscraper", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11303; wikibase:sitelinks ?sl. FILTER(?sl >= 30) ?s p:P2048/psn:P2048/wikibase:quantityAmount ?num. ?s wdt:P18 ?img. ${ART}`,
-    makers: [{ id: "geo-skyscraper", kind: "compare", choiceImg: "s", cap: 20, q: ["Which building is taller?", "Which skyscraper reaches higher?"], ratio: 1.08,
+    makers: [{ id: "geo-skyscraper", kind: "compare", choiceImg: "s", cap: 60, q: ["Which building is taller?", "Which skyscraper reaches higher?"], ratio: 1.08,
+      note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
+  // ----- Dec 2026 doubling: more "which is bigger / further / older" pairs, with pictures on both sides.
+  { id: "city-pop", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P1082 ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 80) ${ART}`,
+    skip: (r) => ["Q11725"].includes(qid(r.s)), // Chongqing: the "city" is a province-sized municipality
+    makers: [{ id: "geo-city-pop", kind: "compare", choiceImg: "s", cap: 150, ratio: 1.35,
+      q: ["Which city has more people living inside its city limits?", "Counting only the city itself (not the suburbs), which is bigger?"],
+      note: (x) => `${x.label}: about ${fmtPop(x.num)} people` }] },
+  { id: "city-lat", cat: "geo",
+    query: `SELECT ?s ?sLabel ?coord ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 wd:Q5119 } ?s wdt:P31 ?ct; wdt:P625 ?coord; wdt:P18 ?img. ${SL} FILTER(?sl >= 80) ${ART}`,
+    num: (r) => { const m = /Point\((-?[\d.]+) (-?[\d.]+)\)/.exec(r.coord || ""); return m ? Math.round(+m[2] * 10) / 10 : NaN; },
+    makers: [
+      { id: "geo-north", kind: "compare", choiceImg: "s", cap: 100, minDiff: 3, maxDiff: 20,
+        q: ["Which city is further north?", "Map-free challenge: which of these cities lies further north?"],
+        note: (x) => `${x.label}: ${Math.abs(x.num)}°${x.num >= 0 ? "N" : "S"}` },
+      { id: "geo-south", kind: "compare", choiceImg: "s", cap: 50, minDiff: 3, maxDiff: 20, lower: true,
+        q: ["Which city is further south?", "No maps allowed: which of these cities is further south?"],
+        note: (x) => `${x.label}: ${Math.abs(x.num)}°${x.num >= 0 ? "N" : "S"}` },
+    ] },
+  { id: "country-area", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?flag ?sl ?art WHERE { ${COUNTRY} ?s p:P2046/psn:P2046/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
+    makers: [{ id: "geo-area", kind: "compare", choiceImg: "flag", cap: 150, ratio: 1.3,
+      q: ["Which country is bigger by area?", "Which country covers more land?"],
+      note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
+  { id: "island-area", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q23442; p:P2046/psn:P2046/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 60) ${ART}`,
+    makers: [{ id: "geo-island", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.3,
+      q: ["Which island is bigger?", "Shipwrecked! Which island gives you more room to explore?"],
+      note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
+  { id: "lake-area", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q23397; p:P2046/psn:P2046/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 50) ${ART}`,
+    makers: [{ id: "geo-lake", kind: "compare", choiceImg: "s", cap: 80, ratio: 1.3,
+      q: ["Which lake is bigger?", "Which lake covers more area?"],
+      note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
+  { id: "waterfall-height", cat: "geo",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q34038; p:P2048/psn:P2048/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 25) ${ART}`,
+    makers: [{ id: "geo-waterfall", kind: "compare", choiceImg: "s", cap: 50, ratio: 1.3,
+      q: ["Which waterfall is taller?", "Which waterfall has the longer drop?"],
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "landmark", cat: "geo", modernCountry: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?img ?sl ?art WHERE { ${VITAL}
@@ -193,7 +231,7 @@ export const SOURCES = [
   { id: "people-born", cat: "hist",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P5008 wd:Q6173448; wdt:P31 wd:Q5; wdt:P569 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1000,
-    makers: [{ id: "hist-born", kind: "compare", cap: 20, q: ["Who was born first?", "Who's older?"], lower: true, minDiff: 8, maxDiff: 90,
+    makers: [{ id: "hist-born", kind: "compare", cap: 80, q: ["Who was born first?", "Who's older?"], lower: true, minDiff: 8, maxDiff: 90,
       note: (x) => `${x.label}: born ${fmtYear(x.num)}` }] },
   { id: "war-start", cat: "hist", era: true,
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} VALUES ?w { wd:Q198 wd:Q103495 wd:Q8465 wd:Q10931 } ?s wdt:P31 ?w; wdt:P580 ?t. ${SL} ${ART}`,
@@ -203,6 +241,15 @@ export const SOURCES = [
       { id: "hist-war-first", kind: "compare", q: ["Which began first?", "Which started earlier?"], lower: true, minDiff: 10, maxDiff: 150, cap: 40,
         note: (x) => `${x.label}: ${x.num}` },
     ] },
+  { id: "built-first", cat: "hist",
+    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ${VITAL}
+      VALUES ?k { wd:Q12518 wd:Q16970 wd:Q23413 wd:Q839954 wd:Q4989906 wd:Q2977 wd:Q44539 wd:Q12280 wd:Q16560 wd:Q11303 wd:Q570116
+        wd:Q1081138 wd:Q57821 wd:Q32815 wd:Q12570 wd:Q179700 wd:Q483453 wd:Q24398318 wd:Q33506 wd:Q1440300 wd:Q53060 wd:Q15243209 }
+      ?s wdt:P31 ?k; wdt:P571 ?t; wdt:P18 ?img. ${SL} ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "hist-built-first", kind: "compare", choiceImg: "s", cap: 120, lower: true, minDiff: 40,
+      q: ["Which was built first?", "Which of these is older?"],
+      note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
   { id: "us-president", cat: "hist",
     query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ?s p:P39 ?st. ?st ps:P39 wd:Q11696; pq:P1545 ?num. ${SL} ${ART}`,
     makers: [{ id: "hist-president", kind: "numbered", q: [(n) => `Who was the ${n} President of the United States?`, (n) => `Which man served as the ${n} U.S. President?`] }] },
@@ -255,6 +302,19 @@ export const SOURCES = [
     query: `SELECT ?s ?sLabel ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q43577; wikibase:sitelinks ?sl. FILTER(?sl >= 20) ?s wdt:P18 ?img. ${ART}`,
     makers: [{ id: "sci-cat", kind: "image", dPlus: 1, q: ["Which cat breed is this?", "Name this cat breed."] }] },
 
+  { id: "invention", cat: "sci",
+    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P575 ?t; wdt:P18 ?img.
+      FILTER NOT EXISTS { ?s wdt:P31 ?x. VALUES ?x { wd:Q11344 wd:Q16521 wd:Q12136 wd:Q5 wd:Q11173 wd:Q523 wd:Q3863 wd:Q2537 } } ${SL} ${ART}`,
+    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1400,
+    makers: [{ id: "sci-invented-first", kind: "compare", choiceImg: "s", cap: 100, lower: true, minDiff: 15, maxDiff: 300,
+      q: ["Which came first?", "Which was invented or discovered first?"],
+      note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
+  { id: "element-found", cat: "sci",
+    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q11344; wdt:P575 ?t; wdt:P18 ?img. ${SL} ${ART}`,
+    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1600,
+    makers: [{ id: "sci-element-first", kind: "compare", choiceImg: "s", cap: 50, lower: true, minDiff: 20,
+      q: ["Which element was discovered first?", "Which element did scientists find earlier?"],
+      note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
   // ----- Art & Books
   { id: "book-author", cat: "art", era: true,
     query: `SELECT ?s ?sLabel ?v ?vLabel ?t ?sl ?art WHERE { VALUES ?w { wd:Q7725634 wd:Q8261 } ?s wdt:P31 ?w; wikibase:sitelinks ?sl. FILTER(?sl >= 45)
@@ -267,6 +327,18 @@ export const SOURCES = [
       FILTER NOT EXISTS { VALUES ?nude { wd:Q40446 wd:Q8463 wd:Q1068302 wd:Q11681 } ?s wdt:P180|wdt:P136 ?nude } ${ART}`, // keep it family-friendly
     num: (r) => yearOf(r.t),
     makers: [{ id: "art-painting", cap: 120, kind: "pick", withImg: true, q: [(s) => `Who painted “${s}”?`, (s) => `Which artist created “${s}”?`] }] },
+  { id: "painting-date", cat: "art",
+    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q3305213; wdt:P571 ?t; wdt:P18 ?img. ${SL} FILTER(?sl >= 30) ${ART}`,
+    num: (r) => yearOf(r.t),
+    makers: [{ id: "art-painting-first", kind: "compare", choiceImg: "s", cap: 100, lower: true, minDiff: 30,
+      q: ["Which painting is older?", "Which of these was painted first?"],
+      note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
+  { id: "book-date", cat: "art",
+    query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ${VITAL} ?s wdt:P31 wd:Q7725634; wdt:P577 ?t. ${SL} ${ART}`,
+    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1500,
+    makers: [{ id: "art-book-first", kind: "compare", cap: 80, lower: true, minDiff: 10, maxDiff: 120,
+      q: ["Which book came out first?", "Which of these was published earlier?"],
+      note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
   { id: "character-creator", cat: "art",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { ${VITAL} ?s wdt:P31/wdt:P279* wd:Q95074. { ?s wdt:P170 ?v } UNION { ?s wdt:P50 ?v } ?v wdt:P31 wd:Q5. ${SL} ${ART}`,
     makers: [{ id: "art-character", kind: "pick", q: (s) => `Who created the character ${s}?` }] },
@@ -283,6 +355,12 @@ export const SOURCES = [
       { id: "film-first", kind: "compare", cap: 45, q: ["Which film came out first?", "Which movie is older?"], lower: true, minDiff: 3, maxDiff: 40,
         note: (x) => `${x.label}: ${x.num}` },
     ] },
+  { id: "box-office", cat: "film",
+    query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ?s wdt:P31 wd:Q11424; p:P2142 ?st. ?st psv:P2142 ?bv. ?bv wikibase:quantityAmount ?num; wikibase:quantityUnit wd:Q4917.
+      ${SL} FILTER(?sl >= 60) ${ART}`,
+    makers: [{ id: "film-box-office", kind: "compare", cap: 80, ratio: 1.4,
+      q: ["Which film made more money at the box office?", "Which movie earned more in cinemas?"],
+      note: (x) => `${x.label}: about $${fmtPop(x.num)}` }] },
   { id: "best-picture", cat: "film",
     query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q11424; p:P166 ?st. ?st ps:P166 wd:Q102427; pq:P585 ?t. ${SL} ${ART}`,
     num: (r) => yearOf(r.t),
@@ -350,6 +428,17 @@ export const SOURCES = [
       { id: "sport-stadium", cap: 30, kind: "pick", dPlus: 1, q: [(s) => `What is the home ground of ${s}?`, (s) => `Where do ${s} play their home games?`] },
       { id: "sport-stadium-rev", cap: 30, kind: "reverse", img: "v", needImg: true, q: (v) => `Which club plays its home games at ${v} (pictured)?` },
     ] },
+  { id: "stadium-capacity", cat: "sport",
+    query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q483110; wdt:P1083 ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 40) ${ART}`,
+    makers: [{ id: "sport-stadium-size", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.25,
+      q: ["Which stadium holds more fans?", "Which stadium has the bigger capacity?"],
+      note: (x) => `${x.label}: ${fmtNum(x.num)} seats` }] },
+  { id: "club-founded", cat: "sport",
+    query: `SELECT ?s ?sLabel ?t ?sl ?art WHERE { ?s wdt:P31 wd:Q476028; wdt:P571 ?t. ${SL} FILTER(?sl >= 60) ${ART}`,
+    num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1850,
+    makers: [{ id: "sport-club-first", kind: "compare", cap: 80, lower: true, minDiff: 5, maxDiff: 60,
+      q: ["Which football club was founded first?", "Which club is older?"],
+      note: (x) => `${x.label}: founded ${x.num}` }] },
   { id: "us-league", cat: "sport",
     query: `SELECT ?s ?sLabel ?v ?vLabel ?sl ?art WHERE { VALUES ?v { wd:Q155223 wd:Q1215884 wd:Q1163715 wd:Q1215892 } VALUES ?ty { wd:Q13393265 wd:Q17156793 wd:Q13027888 wd:Q4498974 } ?s wdt:P31 ?ty; wdt:P118 ?v.
       FILTER NOT EXISTS { ?s wdt:P576 [] } ${SL} ${ART}`,
@@ -817,7 +906,9 @@ function mergeTemplate(oldQs, fresh, cap, stamp, retired) {
   return kept;
 }
 
-function buildDaily(bankAll, daily, stamp) {
+const DAILY_PICS = 4;        // most picture questions in one Daily
+export const hasPic = (q) => !!(q.img || q.ai);
+export function buildDaily(bankAll, daily, stamp) {
   const days = daily.days || {};
   const recent = new Set(daily.recent || []);
   for (const k of Object.keys(days)) if (k < today(-7)) delete days[k];
@@ -829,12 +920,14 @@ function buildDaily(bankAll, daily, stamp) {
     const used = { cat: {}, t: {} };
     const plan = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
     for (const d of plan) {
-      // About half the Daily is hand-written; the rest prefers questions players liked, then ones with a picture.
-      const all = pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t]);
+      // About half the Daily is hand-written; liked questions first. At most DAILY_PICS questions with a picture,
+      // so the Daily stays a mix of styles now that the bank has thousands of picture questions.
+      const picsLeft = pick.filter(hasPic).length < DAILY_PICS;
+      const all = pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t] && (picsLeft || !hasPic(q)));
       const cur = all.filter((q) => q.cur);
-      const cands = shuffle(cur.length && Math.random() < 0.5 ? cur : all)
-        .sort((a, b) => (b.liked || 0) - (a.liked || 0) || (b.img || b.ai ? 1 : 0) - (a.img || a.ai ? 1 : 0));
-      const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))]) || shuffle(pool.filter((x) => !pick.includes(x)))[0];
+      const cands = shuffle(cur.length && Math.random() < 0.5 ? cur : all).sort((a, b) => (b.liked || 0) - (a.liked || 0));
+      const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))])
+        || shuffle(pool.filter((x) => !pick.includes(x) && (picsLeft || !hasPic(x))))[0];
       if (!q) break;
       pick.push(q); used.cat[q.c] = (used.cat[q.c] || 0) + 1; used.t[q.t] = 1;
     }
@@ -899,7 +992,7 @@ const TRIM_SAME_ANSWER = { "geo-continent": 8, "geo-currency": 4 };
 const TRIM = { "geo-continent": 40, "geo-currency": 50, "film-director": 90, "hist-nobel": 50, "sport-athlete": 80, "sci-class": 35, "sci-moon": 30, "sci-cat": 35,
   "hist-war": 30, "film-game-publisher": 30, "sci-symbol": 30, "sci-symbol-rev": 30, "sci-dog-origin": 40, "film-tv-network": 50,
   "sport-stadium": 30, "sport-stadium-rev": 30, "sport-league": 40,
-  "hist-born": 20, "geo-skyscraper": 20, "music-album": 60, "art-painting": 120, "art-author": 150,
+  "hist-born": 80, "geo-skyscraper": 60, "music-album": 60, "art-painting": 120, "art-author": 150,
   "music-album-year": 15, "music-band-country": 50, "music-band-first": 20 }; // "Which band formed first? → The Beatles" at most this many times per template
 
 function relabel(x, t) {

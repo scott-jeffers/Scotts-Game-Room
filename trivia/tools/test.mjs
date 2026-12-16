@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CATS, loadCurated, polish, SOURCES, groupRows, makeQuestions } from "./generate.mjs";
+import { CATS, loadCurated, polish, SOURCES, groupRows, makeQuestions, buildDaily, hasPic } from "./generate.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA = join(HERE, "..", "data");
@@ -52,6 +52,19 @@ check(curated.length > 0, "no curated questions found");
   check(by.h?.a === "Turkey" && !by.h.w.includes("Levant"), "polish: food relabel / region wrong answer");
   check(by.i?.q === "Where does Tilsit cheese come from?", "polish: 'cheese cheese' not fixed");
   check(by.j?.a === "Miley Cyrus" && by.j.q.includes("Bangerz"), "polish: short relabel");
+}
+
+// The Daily stays a mix: never more than 4 picture questions, even when most of the bank has pictures.
+{
+  const cats = Object.keys(CATS);
+  const bank = [];
+  for (let i = 0; i < 800; i++) bank.push({ id: `x${i}`, c: cats[i % cats.length], t: `t${i % 40}`, d: 1 + (i % 3), q: "Q?", a: "A", w: ["B", "C", "D"], n: 4,
+    ...(i % 5 ? { img: "/x.jpg" } : {}), ...(i % 2 ? { cur: 1 } : {}) });
+  const daily = buildDaily(bank, {}, "2026-01-01");
+  for (const [day, qs] of Object.entries(daily.days)) {
+    check(qs.length === 10, `daily ${day}: ${qs.length} questions`);
+    check(qs.filter(hasPic).length <= 4, `daily ${day}: ${qs.filter(hasPic).length} picture questions`);
+  }
 }
 
 // The bank on disk.

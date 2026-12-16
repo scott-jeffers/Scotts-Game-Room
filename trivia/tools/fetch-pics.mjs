@@ -76,10 +76,15 @@ async function main() {
   const missing = {};
   const wanted = (await loadCurated()).filter((q) => q.pic);
   let got = 0, kept = 0;
+  // Thousands of pictures take a while: stop after a time budget and pick up the rest on the next run.
+  const budgetMin = +(process.argv.find((a) => a.startsWith("--minutes="))?.split("=")[1] || process.env.PIC_MINUTES || 50);
+  const stopAt = Date.now() + budgetMin * 60_000;
+  let deferred = 0;
   for (const q of wanted) {
     const key = picKey(q);
     const out = join(PICS, `${key}.jpg`);
     if (credits[key]?.pic === q.pic && await exists(out)) { kept++; continue; }
+    if (Date.now() > stopAt) { deferred++; continue; }
     try {
       const file = q.pic.startsWith("File:") ? q.pic : await leadImage(q.pic);
       const info = file && await commonsInfo(file);
@@ -99,7 +104,7 @@ async function main() {
   for (const f of await readdir(PICS)) if (f.endsWith(".jpg") && !credits[f.slice(0, -4)]) await unlink(join(PICS, f));
   await writeFile(CREDITS, JSON.stringify(credits, null, 1) + "\n");
   await writeFile(MISSING, JSON.stringify(missing, null, 1) + "\n");
-  console.log(`pictures: ${wanted.length} wanted, ${kept} kept, ${got} fetched, ${Object.keys(missing).length} missing`);
+  console.log(`pictures: ${wanted.length} wanted, ${kept} kept, ${got} fetched, ${Object.keys(missing).length} missing, ${deferred} left for the next run`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
