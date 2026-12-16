@@ -801,7 +801,8 @@ async function onThisDay(dateStr) {
   const j = await http(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/${mm}/${dd}`);
   const evs = (j.selected || []).filter((e) => e.year >= 1600 && e.text && e.text.length <= 230 && !e.text.includes(String(e.year)));
   const sorted = shuffle(evs).sort((a, b) => (b.year >= 1850) - (a.year >= 1850));
-  return sorted.slice(0, 3).map((e, i) => {
+  const years = new Set(); // two events in the same year would share an id
+  return sorted.filter((e) => !years.has(e.year) && years.add(e.year)).slice(0, 3).map((e, i) => {
     const page = (e.pages || [])[0];
     return {
       id: `hist-otd:${mm}${dd}-${e.year}`, c: "hist", t: "hist-otd", d: 2, otd: `${mm}-${dd}`,
