@@ -3,6 +3,7 @@
  "cur-geo:p-chichen-itza": "El Castillo, Chichén Itzá: no free picture",
  "cur-geo:p-burj-al-arab": "Burj Al Arab: no free picture",
  "cur-geo:p-sheikh-zayed": "Sheikh Zayed Grand Mosque: no free picture",
+ "cur-geo:g4-p-alula": "Maraya (concert hall): no free picture",
  "cur-sci:p-blobfish": "Blobfish: no free picture",
  "cur-sci:p-dna-photo": "Photo 51: no free picture",
  "cur-art:p-ophelia": "Ophelia (painting): no free picture",
@@ -11,5 +12,7 @@
  "cur-film:p-nosferatu": "Nosferatu: no free picture",
  "cur-film:p-oscars-statue": "Academy Awards: no free picture",
  "cur-sport:p-velodrome": "Velodrome: no free picture",
- "cur-food:p-dosa": "Dosa: no free picture"
+ "cur-food:p-dosa": "Dosa: no free picture",
+ "cur-food:f4-p-dal-bhat": "Dal bhat: no free picture",
+ "cur-food:f4-p-zurek": "Żurek: no free picture"
 }

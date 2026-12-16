@@ -71,7 +71,7 @@ export function prepare(q, r = Math.random) {
  * templates are spread out, and recently seen questions are avoided when possible.
  */
 /** How much more often a hand-written question is drawn than a generated one. */
-export const CUR_WEIGHT = 2.5;
+export const CUR_WEIGHT = 2; // hand-written is about half the bank since the Dec 2026 doubling
 
 export function pickSet(bank, count, { cats = null, seen = new Set(), r = Math.random, ramp = true } = {}) {
   let pool = bank.filter((q) => !cats || cats.includes(q.c));
