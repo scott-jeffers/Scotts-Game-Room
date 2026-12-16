@@ -178,7 +178,7 @@ export const SOURCES = [
   { id: "city-pop", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { VALUES ?ct { wd:Q1637706 wd:Q200250 } ?s wdt:P31 ?ct; wdt:P1082 ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 80) ${ART}`,
     skip: (r) => ["Q11725"].includes(qid(r.s)), // Chongqing: the "city" is a province-sized municipality
-    makers: [{ id: "geo-city-pop", kind: "compare", choiceImg: "s", cap: 150, ratio: 1.35,
+    makers: [{ id: "geo-city-pop", kind: "compare", choiceImg: "s", cap: 150, ratio: 1.35, maxRatio: 3,
       q: ["Which city has more people living inside its city limits?", "Counting only the city itself (not the suburbs), which is bigger?"],
       note: (x) => `${x.label}: about ${fmtPop(x.num)} people` }] },
   { id: "city-lat", cat: "geo",
@@ -194,22 +194,22 @@ export const SOURCES = [
     ] },
   { id: "country-area", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?flag ?sl ?art WHERE { ${COUNTRY} ?s p:P2046/psn:P2046/wikibase:quantityAmount ?num. OPTIONAL { ?s wdt:P41 ?flag } ${SL} ${ART}`,
-    makers: [{ id: "geo-area", kind: "compare", choiceImg: "flag", cap: 150, ratio: 1.3,
+    makers: [{ id: "geo-area", kind: "compare", choiceImg: "flag", cap: 150, ratio: 1.3, maxRatio: 3,
       q: ["Which country is bigger by area?", "Which country covers more land?"],
       note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
   { id: "island-area", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q23442; p:P2046/psn:P2046/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 60) ${ART}`,
-    makers: [{ id: "geo-island", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.3,
+    makers: [{ id: "geo-island", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.3, maxRatio: 4,
       q: ["Which island is bigger?", "Shipwrecked! Which island gives you more room to explore?"],
       note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
   { id: "lake-area", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q23397; p:P2046/psn:P2046/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 50) ${ART}`,
-    makers: [{ id: "geo-lake", kind: "compare", choiceImg: "s", cap: 80, ratio: 1.3,
+    makers: [{ id: "geo-lake", kind: "compare", choiceImg: "s", cap: 80, ratio: 1.3, maxRatio: 4,
       q: ["Which lake is bigger?", "Which lake covers more area?"],
       note: (x) => `${x.label}: ${fmtNum(x.num / 1e6)} km²` }] },
   { id: "waterfall-height", cat: "geo",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q34038; p:P2048/psn:P2048/wikibase:quantityAmount ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 25) ${ART}`,
-    makers: [{ id: "geo-waterfall", kind: "compare", choiceImg: "s", cap: 50, ratio: 1.3,
+    makers: [{ id: "geo-waterfall", kind: "compare", choiceImg: "s", cap: 50, ratio: 1.3, maxRatio: 5,
       q: ["Which waterfall is taller?", "Which waterfall has the longer drop?"],
       note: (x) => `${x.label}: ${fmtNum(x.num)} m` }] },
   { id: "landmark", cat: "geo", modernCountry: true,
@@ -246,8 +246,8 @@ export const SOURCES = [
       VALUES ?k { wd:Q12518 wd:Q16970 wd:Q23413 wd:Q839954 wd:Q4989906 wd:Q2977 wd:Q44539 wd:Q12280 wd:Q16560 wd:Q11303 wd:Q570116
         wd:Q1081138 wd:Q57821 wd:Q32815 wd:Q12570 wd:Q179700 wd:Q483453 wd:Q24398318 wd:Q33506 wd:Q1440300 wd:Q53060 wd:Q15243209 }
       ?s wdt:P31 ?k; wdt:P571 ?t; wdt:P18 ?img. ${SL} ${ART}`,
-    num: (r) => yearOf(r.t),
-    makers: [{ id: "hist-built-first", kind: "compare", choiceImg: "s", cap: 120, lower: true, minDiff: 40,
+    num: (r) => yearOf(r.t), skip: (r) => /^(Babylon|Thebes|Troy|Jericho|Ur|Uruk|Memphis)$/.test(r.sLabel),
+    makers: [{ id: "hist-built-first", kind: "compare", choiceImg: "s", cap: 120, lower: true, minDiff: 40, maxDiff: 700,
       q: ["Which was built first?", "Which of these is older?"],
       note: (x) => `${x.label}: ${fmtYear(x.num)}` }] },
   { id: "us-president", cat: "hist",
@@ -303,7 +303,7 @@ export const SOURCES = [
     makers: [{ id: "sci-cat", kind: "image", dPlus: 1, q: ["Which cat breed is this?", "Name this cat breed."] }] },
 
   { id: "invention", cat: "sci",
-    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P575 ?t; wdt:P18 ?img.
+    query: `SELECT ?s ?sLabel ?t ?img ?sl ?art WHERE { ${VITAL} ?s wdt:P575 ?t; wdt:P18 ?img; wdt:P279 []; wdt:P61 ?who. ?who wdt:P31 wd:Q5.
       FILTER NOT EXISTS { ?s wdt:P31 ?x. VALUES ?x { wd:Q11344 wd:Q16521 wd:Q12136 wd:Q5 wd:Q11173 wd:Q523 wd:Q3863 wd:Q2537 } } ${SL} ${ART}`,
     num: (r) => yearOf(r.t), skip: (r) => yearOf(r.t) < 1400,
     makers: [{ id: "sci-invented-first", kind: "compare", choiceImg: "s", cap: 100, lower: true, minDiff: 15, maxDiff: 300,
@@ -358,7 +358,7 @@ export const SOURCES = [
   { id: "box-office", cat: "film",
     query: `SELECT ?s ?sLabel ?num ?sl ?art WHERE { ?s wdt:P31 wd:Q11424; p:P2142 ?st. ?st psv:P2142 ?bv. ?bv wikibase:quantityAmount ?num; wikibase:quantityUnit wd:Q4917.
       ${SL} FILTER(?sl >= 60) ${ART}`,
-    makers: [{ id: "film-box-office", kind: "compare", cap: 80, ratio: 1.4,
+    makers: [{ id: "film-box-office", kind: "compare", cap: 80, ratio: 1.4, maxRatio: 3,
       q: ["Which film made more money at the box office?", "Which movie earned more in cinemas?"],
       note: (x) => `${x.label}: about $${fmtPop(x.num)}` }] },
   { id: "best-picture", cat: "film",
@@ -430,7 +430,8 @@ export const SOURCES = [
     ] },
   { id: "stadium-capacity", cat: "sport",
     query: `SELECT ?s ?sLabel ?num ?img ?sl ?art WHERE { ?s wdt:P31 wd:Q483110; wdt:P1083 ?num; wdt:P18 ?img. ${SL} FILTER(?sl >= 40) ${ART}`,
-    makers: [{ id: "sport-stadium-size", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.25,
+    skip: (r) => ["Q10285"].includes(qid(r.s)), // the Colosseum is a "stadium" in Wikidata
+    makers: [{ id: "sport-stadium-size", kind: "compare", choiceImg: "s", cap: 100, ratio: 1.25, maxRatio: 2,
       q: ["Which stadium holds more fans?", "Which stadium has the bigger capacity?"],
       note: (x) => `${x.label}: ${fmtNum(x.num)} seats` }] },
   { id: "club-founded", cat: "sport",
@@ -697,7 +698,7 @@ export function makeQuestions(src, maker, groups) {
     }
   } else if (maker.kind === "compare") {
     const items = groups.filter((g) => g.nums.length).map((g) => ({
-      id: g.id, label: g.label, sl: g.sl, art: g.art,
+      id: g.id, label: capFirst(g.label), sl: g.sl, art: g.art,
       num: maker.lower ? Math.min(...g.nums) : Math.max(...g.nums),
       pic: maker.choiceImg === "flag" ? g.flag : maker.choiceImg ? g.img : null,
     })).filter((x) => !maker.choiceImg || x.pic); // picture-choice questions need a picture on both sides
@@ -712,6 +713,7 @@ export function makeQuestions(src, maker, groups) {
       const key = [x.id, y.id].sort().join("-");
       if (seen.has(key)) continue;
       if (maker.ratio && Math.max(x.num, y.num) / Math.max(1, Math.min(x.num, y.num)) < maker.ratio) continue;
+      if (maker.maxRatio && Math.max(x.num, y.num) / Math.max(1, Math.min(x.num, y.num)) > maker.maxRatio) continue; // Sumatra vs a 3 km² atoll is no contest
       if (maker.minDiff && Math.abs(x.num - y.num) < maker.minDiff) continue;
       if (maker.maxDiff && Math.abs(x.num - y.num) > maker.maxDiff) continue;
       seen.add(key);
