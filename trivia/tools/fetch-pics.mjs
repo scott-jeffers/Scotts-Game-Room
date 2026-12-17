@@ -125,7 +125,15 @@ async function satellite(spec, out) {
 }
 
 /** Re-encode as a ≤640px JPEG with ImageMagick when it's installed (it is on GitHub's Ubuntu runners). */
-async function shrink(file) {
+async function shrink(file, crop = 0) {
+  // Trim the edges first when asked (painters' signatures sit in the corners and would give "Who painted this?" away).
+  if (crop > 0) {
+    const pct = Math.round((1 - 2 * crop) * 100);
+    for (const cmd of ["magick", "convert"]) {
+      try { await promisify(execFile)(cmd, [file + "[0]", "-gravity", "center", "-crop", `${pct}%x${pct}%+0+0`, "+repage", "jpg:" + file]); break; }
+      catch (e) { if (e.code !== "ENOENT") break; }
+    }
+  }
   // Aim for ~70 KB; never above 100 KB (pictures live in the repo, so every byte stays in its history).
   for (const [size, quality] of [["640x640>", "80"], ["600x600>", "72"], ["540x540>", "65"]]) {
     for (const cmd of ["magick", "convert"]) {
@@ -175,8 +183,8 @@ async function main() {
         const res = await fetch(info.url, { headers: { "User-Agent": UA, "AIC-User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
         if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
         await writeFile(out, Buffer.from(await res.arrayBuffer()));
-        await shrink(out);
-        credits[key] = { pic: q.pic, ...info, url: undefined };
+        await shrink(out, info.crop || 0);
+        credits[key] = { pic: q.pic, ...info, url: undefined, crop: undefined };
         got++;
         await sleep(q.pic.startsWith("inat:") ? 1000 : 250);
         continue;
