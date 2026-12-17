@@ -1,8 +1,8 @@
-// Trivia hub + solo modes: Daily Challenge, Quick Play, Survival.
+// Trivia hub + solo modes: Daily Challenge, Quick Play, Survival, Zoom In.
 import { sfx, toast, confetti, buzz, modal, isMuted, setMuted } from "../shared/fx.js";
 import {
   CATS, CAT_IDS, esc, loadMeta, loadDaily, loadCats, rng, prepare, pickSet, points, TIME_LIMIT,
-  getSeen, markSeen, LETTERS, catPill, DIFF, preload, preloadQ, choiceBtn, learnMore, factLine, afterRow, bindFeedback, logEvent, localDate, prettyDate,
+  getSeen, markSeen, LETTERS, qMedia, ZOOM_MS, catPill, DIFF, preload, preloadQ, choiceBtn, learnMore, factLine, afterRow, bindFeedback, logEvent, localDate, prettyDate,
 } from "./common.js";
 
 const app = document.getElementById("app");
@@ -13,6 +13,7 @@ const PROGRESS_KEY = "trivia:progress"; // today's daily, mid-game
 const SURV_KEY = "trivia:survival-best";
 const QUICK_CATS_KEY = "trivia:quick-cats";
 const SURVIVAL_LIMIT = 15000;
+const ZOOM_KEY = "trivia:zoom-best";
 
 const RULES = `<h2>🧠 How to play Trivia</h2>
 <ul>
@@ -22,6 +23,7 @@ const RULES = `<h2>🧠 How to play Trivia</h2>
   <li><b>📅 Daily Challenge:</b> the same 10 questions for everyone, once a day. Keep your streak alive and compare scores on today's leaderboard.</li>
   <li><b>⚡ Quick Play:</b> 10 questions from the categories you pick.</li>
   <li><b>💀 Survival:</b> keep going until you miss one. Questions get harder as you go.</li>
+  <li><b>🔍 Zoom In:</b> 10 picture questions. Each picture starts zoomed right in and slowly pulls back. Answer while it's still zoomed for up to <b>+1,000</b>.</li>
   <li><b>🎉 Party:</b> everyone in a lobby answers the same question at once. Fastest right answer scores most.</li>
 </ul>
 <p class="muted small">Questions are built automatically every night from Wikidata and Wikipedia, so there's always something new. If one looks wrong, Wikipedia probably changed — tap the Wikipedia link to check.</p>`;
@@ -92,6 +94,8 @@ async function showHub() {
           <span class="emoji">⚡</span><span class="name">Quick Play</span><span class="meta">Pick categories · 10 questions</span></button>
         <button class="mode" id="survival" style="--c1:#be123c;--c2:#4c0519">
           <span class="emoji">💀</span><span class="name">Survival</span><span class="meta">${best ? `Your best: ${best} in a row` : "One miss and you're out"}</span></button>
+        <button class="mode wide" id="zoom" style="--c1:#ea580c;--c2:#5a1d02">
+          <span class="emoji">🔍</span><span class="name">Zoom In</span><span class="meta">${loadJSON(ZOOM_KEY, 0) ? `Your best: ${fmt(loadJSON(ZOOM_KEY, 0))} pts` : "Pictures start zoomed right in · guess early for more"}</span></button>
         <a class="mode wide" href="party/" style="--c1:#0d9488;--c2:#063f3a">
           <span class="emoji">🎉</span><span class="name">Party</span><span class="meta">Play with friends in a lobby · add bots</span></a>
       </section>
@@ -107,6 +111,7 @@ async function showHub() {
   app.querySelector("#daily")?.addEventListener("click", startDaily);
   app.querySelector("#quick").onclick = showQuickSetup;
   app.querySelector("#survival").onclick = startSurvival;
+  app.querySelector("#zoom").onclick = startZoom;
   app.querySelector("#share")?.addEventListener("click", () => shareDaily(today, done));
   app.querySelector("#review")?.addEventListener("click", () => showReview(done));
   if (done) tickNextIn();
@@ -258,6 +263,22 @@ function startSurvival() {
   });
 }
 
+/** Zoom In: 10 single-picture questions, easy → hard, from every category. */
+function startZoom() {
+  withLoading(async () => {
+    const bank = (await loadCats()).filter((q) => q.img && !q.ai && !q.grid && q.ni);
+    const set = pickSet(bank, 14, { seen: getSeen() });
+    if (set.length < 10) throw new Error("Not enough picture questions yet.");
+    play({ mode: "zoom", zoom: true, title: "🔍 Zoom In", qs: set.slice(0, 10).map((q) => prepare(q)), spares: set.slice(10).map((q) => prepare(q)) });
+  });
+}
+/** Zoom In scoring: 500 for a right answer, up to +1,000 while the picture is still zooming out, plus the streak bonus. */
+function zoomPoints(ok, ms, streak) {
+  if (!ok) return 0;
+  const early = Math.max(0, 1 - ms / ZOOM_MS);
+  return 500 + Math.round(early * 1000 / 10) * 10 + 100 * Math.min(5, Math.max(0, streak - 1));
+}
+
 // =====================================================================  GAME LOOP
 let G = null;
 let raf = 0, timeoutId = 0;
@@ -318,7 +339,7 @@ function answer(idx) {
   const ok = idx === q.ans;
   G.streak = ok ? G.streak + 1 : 0;
   G.best = Math.max(G.best, G.streak);
-  const pts = points(ok, ms, G.limit, G.streak);
+  const pts = G.zoom ? zoomPoints(ok, ms, G.streak) : points(ok, ms, G.limit, G.streak);
   G.score += pts;
   G.pick = idx;
   G.phase = "r";
@@ -408,8 +429,8 @@ function renderQ(gained) {
       <div class="tv-qcard">
         <div class="tv-meta">${catPill(q.c)}${total ? `<span class="muted small">${G.i + 1} / ${total}</span>` : ""}
           <span class="tv-secs">${reveal ? "" : Math.ceil(G.limit / 1000)}</span></div>
-        ${q.img && !reveal ? `<div class="tv-img ${loading ? "loading" : ""}">${loading ? "" : `<img src="${esc(q.img)}" alt="">`}</div>` : ""}
-        <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${loading && !q.img ? "" : esc(q.q)}</div>
+        ${!reveal ? qMedia(q, { loading, zoom: G.zoom, elapsed: G.phase === "q" ? performance.now() - G.start : 0 }) : ""}
+        <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${loading && !q.img && !q.grid ? "" : esc(q.q)}</div>
       </div>
       <div class="tv-choices n${q.choices.length}">${loading && q.ci ? "" : q.choices.map(choice).join("")}</div>
       <div class="tv-dock">${dock}</div>
@@ -445,6 +466,10 @@ function finish() {
     else sfx.lose();
     headline = `<div class="big-num">${correct}</div><div class="muted">${correct === 0 ? "Ouch — first question! Try again?" : `in a row${isBest && best ? " — new personal best!" : isBest ? "!" : ` · your best is ${best}`}`}</div>`;
   } else {
+    if (G.mode === "zoom") {
+      const best = loadJSON(ZOOM_KEY, 0);
+      if (G.score > best) { saveJSON(ZOOM_KEY, G.score); if (best) toast("🔍 New Zoom In best!", "gold"); }
+    }
     if (correct >= 8) { confetti(180); sfx.win(); } else sfx.score();
     headline = `<div class="big-num">${fmt(G.score)}</div><div class="muted">points · ${correct}/10 right · best streak ${G.best}</div>`;
     extra = `<div class="grid-emoji center">${gridEmoji(G.results.map((r) => (r.ok ? 1 : 0)).join(""))}</div>`;
@@ -460,7 +485,7 @@ function finish() {
       <button id="review" class="ghost big">Review answers</button>
     </main>`;
   const mode = G.mode, cats = G.cats, results = G.results, qs = G.qs;
-  app.querySelector("#again").onclick = () => (mode === "quick" ? startQuick(cats) : startSurvival());
+  app.querySelector("#again").onclick = () => (mode === "quick" ? startQuick(cats) : mode === "zoom" ? startZoom() : startSurvival());
   app.querySelector("#cats")?.addEventListener("click", showQuickSetup);
   app.querySelector("#home")?.addEventListener("click", showHub);
   app.querySelector("#review").onclick = () => showReview({ results, qs }, () => finishBack(mode, cats));

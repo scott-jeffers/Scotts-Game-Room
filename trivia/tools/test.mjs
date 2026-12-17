@@ -94,15 +94,20 @@ check(meta.total === total, `meta total ${meta.total} ≠ ${total}`);
   const credits = JSON.parse(await readFile(join(HERE, "..", "pics", "credits.json"), "utf8").catch(() => "{}"));
   for (const c of Object.keys(CATS)) {
     const { questions } = JSON.parse(await readFile(join(DATA, `${c}.json`), "utf8"));
-    for (const q of questions.filter((q) => q.cur && q.img)) {
-      const key = q.img.replace(/^\/trivia\/pics\/|\.jpg$/g, "");
-      check(credits[key], `${q.id}: picture has no credit`);
-      check(await access(join(HERE, "..", "pics", `${key}.jpg`)).then(() => true, () => false), `${q.id}: picture file missing`);
+    for (const q of questions.filter((q) => q.cur && (q.img || q.grid || q.ai))) {
+      for (const img of [q.img, ...(q.grid || []), ...(q.ai ? [q.ai, ...q.wi] : [])].filter(Boolean)) {
+        const key = img.replace(/^\/trivia\/pics\/|\.jpg$/g, "");
+        check(credits[key], `${q.id}: picture has no credit`);
+        check(await access(join(HERE, "..", "pics", `${key}.jpg`)).then(() => true, () => false), `${q.id}: picture file missing`);
+      }
+      if (q.grid) check(q.grid.length === 4 && q.n === 4, `${q.id}: put-in-order needs 4 pictures and 4 choices`);
+      if (q.ai) check(q.wi.length === q.w.length, `${q.id}: one picture per answer`);
     }
   }
-  // No one style crowds out the rest: picture questions under half of any category's hand-written ones.
+  // No one style crowds out the rest: picture questions under half of any category's hand-written ones
+  // (picture packs in curated/packs/ are picture questions by design, so they don't count here).
   const byCat = {};
-  for (const q of curated) { byCat[q.c] ??= [0, 0]; byCat[q.c][0]++; if (q.pic) byCat[q.c][1]++; }
+  for (const q of curated.filter((q) => !q.pk)) { byCat[q.c] ??= [0, 0]; byCat[q.c][0]++; if (q.pic) byCat[q.c][1]++; }
   for (const [c, [n, p]] of Object.entries(byCat)) check(p <= n / 2, `${c}: ${p} of ${n} hand-written questions are picture questions`);
 }
 

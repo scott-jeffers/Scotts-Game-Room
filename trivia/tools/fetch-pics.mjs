@@ -9,10 +9,17 @@
 // Each picture is saved as a JPEG up to 640px as pics/<hash>.jpg (the name doesn't give the answer away) and
 // credited in pics/credits.json, which the Photo credits page lists. Pictures already fetched are kept.
 // Questions whose picture can't be found are listed in pics/missing.json and left out of the game.
-import { readFile, writeFile, mkdir, access, readdir, unlink } from "node:fs/promises";
+//
+// Picture packs (trivia/curated/packs/) can also use other free sources:
+//   "pic": "met:436535" | "aic:27992" | "cma:94979" | "inat:12345" | "loc:…"  → URL + credit from tools/harvest/sources.json
+//   "pic": "sat:Venice@12" or "sat:@45.43,12.33,12"  → Sentinel-2 cloudless 2016 view (EOX, CC BY-SA 4.0) around that spot
+//   "pic": "shape:c-ITA"                              → an outline drawn from Natural Earth (public domain), tools/harvest/shapes/
+// tools/harvest/ is only needed until each picture has been fetched once; pictures already in pics/ are kept.
+import { readFile, writeFile, mkdir, access, readdir, unlink, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
+import { copyFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { loadCurated, picKey, userAgent } from "./generate.mjs";
 
@@ -60,13 +67,74 @@ async function commonsInfo(file) {
     license, licenseUrl: m.LicenseUrl?.value || "", page: ii.descriptionurl };
 }
 
+const HARVEST = join(HERE, "harvest");
+let SOURCES = null;
+async function sourceInfo(pic) {
+  SOURCES ??= JSON.parse(await readFile(join(HARVEST, "sources.json"), "utf8").catch(() => "{}"));
+  return SOURCES[pic] || null;
+}
+
+// Sentinel-2 cloudless 2016 by EOX (CC BY-SA 4.0), Web Mercator tiles.
+const SAT_LAYER = process.env.SAT_LAYER || "s2cloudless_3857";
+const SAT_CREDIT = { author: "Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016)",
+  license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/", page: "https://s2maps.eu" };
+async function coords(title) {
+  const j = await api("en.wikipedia.org", { action: "query", prop: "coordinates", titles: title, redirects: "1" });
+  const c = j.query?.pages?.[0]?.coordinates?.[0];
+  return c ? [c.lat, c.lon] : null;
+}
+/** Stitch 3×3 tiles around a point and crop a 640px square. */
+async function satellite(spec, out) {
+  // "sat:Venice@12" (Wikipedia article's coordinates, zoom 12) or "sat:@45.43,12.33@12".
+  let body = spec.slice(4), z = 12;
+  const zm = /@(\d{1,2})$/.exec(body);
+  if (zm) { z = +zm[1]; body = body.slice(0, zm.index); }
+  const at = /^@(-?[\d.]+),(-?[\d.]+)$/.exec(body);
+  const title = at ? null : body;
+  const ll = at ? [+at[1], +at[2]] : await coords(body);
+  if (!ll) return null;
+  const n = 2 ** z, lat = ll[0] * Math.PI / 180;
+  const px = ((ll[1] + 180) / 360) * n * 256, py = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * n * 256;
+  const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+  const tmp = out + ".tiles";
+  await mkdir(tmp, { recursive: true });
+  const rows = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    const row = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = ((tx + dx) % n + n) % n, y = ty + dy;
+      const url = `https://tiles.maps.eox.at/wmts/1.0.0/${SAT_LAYER}/default/g/${z}/${y}/${x}.jpg`;
+      const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`tile ${res.status}`);
+      const f = join(tmp, `${dy + 1}${dx + 1}.jpg`);
+      await writeFile(f, Buffer.from(await res.arrayBuffer()));
+      row.push(f);
+      await sleep(100);
+    }
+    rows.push(row);
+  }
+  const ox = Math.round(px - (tx - 1) * 256 - 320), oy = Math.round(py - (ty - 1) * 256 - 320);
+  const args = [];
+  for (const r of rows) args.push("(", ...r, "+append", ")");
+  args.push("-append", "-crop", `640x640+${ox}+${oy}`, "+repage", "-quality", "82", "-strip", "jpg:" + out);
+  for (const cmd of ["magick", "convert"]) {
+    try { await promisify(execFile)(cmd, args); break; } catch (e) { if (e.code !== "ENOENT") throw e; }
+  }
+  for (const r of rows) for (const f of r) await unlink(f).catch(() => {});
+  return { file: title ? `${title} from space` : spec, ...SAT_CREDIT, lat: +ll[0].toFixed(4), lon: +ll[1].toFixed(4), zoom: z };
+}
+
 /** Re-encode as a ≤640px JPEG with ImageMagick when it's installed (it is on GitHub's Ubuntu runners). */
 async function shrink(file) {
-  for (const cmd of ["magick", "convert"]) {
-    try {
-      await promisify(execFile)(cmd, [file + "[0]", "-background", "white", "-flatten", "-resize", "640x640>", "-quality", "80", "-strip", "jpg:" + file]);
-      return;
-    } catch (e) { if (e.code !== "ENOENT") return; }
+  // Aim for ~70 KB; never above 100 KB (pictures live in the repo, so every byte stays in its history).
+  for (const [size, quality] of [["640x640>", "80"], ["600x600>", "72"], ["540x540>", "65"]]) {
+    for (const cmd of ["magick", "convert"]) {
+      try {
+        await promisify(execFile)(cmd, [file + "[0]", "-background", "white", "-flatten", "-resize", size, "-quality", quality, "-strip", "jpg:" + file]);
+        break;
+      } catch (e) { if (e.code !== "ENOENT") return; }
+    }
+    if ((await stat(file)).size <= 100_000) return;
   }
 }
 
@@ -86,6 +154,33 @@ async function main() {
     if (credits[key]?.pic === q.pic && await exists(out)) { kept++; continue; }
     if (Date.now() > stopAt) { deferred++; continue; }
     try {
+      if (q.pic.startsWith("sat:")) {
+        const info = await satellite(q.pic, out);
+        if (!info) { missing[q.id] = `${q.pic}: no coordinates`; continue; }
+        await shrink(out);
+        credits[key] = { pic: q.pic, ...info };
+        got++; continue;
+      }
+      if (q.pic.startsWith("shape:")) {
+        const src = join(HARVEST, "shapes", q.pic.slice(6) + ".jpg");
+        if (!(await exists(src))) { missing[q.id] = `${q.pic}: not drawn`; continue; }
+        await copyFile(src, out);
+        credits[key] = { pic: q.pic, file: "Outline drawn from Natural Earth", author: "Natural Earth", license: "Public domain",
+          licenseUrl: "https://www.naturalearthdata.com/about/terms-of-use/", page: "https://www.naturalearthdata.com/" };
+        got++; continue;
+      }
+      if (/^(met|aic|cma|inat|loc):/.test(q.pic)) {
+        const info = await sourceInfo(q.pic);
+        if (!info) { missing[q.id] = `${q.pic}: not in harvest/sources.json`; continue; }
+        const res = await fetch(info.url, { headers: { "User-Agent": UA, "AIC-User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
+        await writeFile(out, Buffer.from(await res.arrayBuffer()));
+        await shrink(out);
+        credits[key] = { pic: q.pic, ...info, url: undefined };
+        got++;
+        await sleep(q.pic.startsWith("inat:") ? 1000 : 250);
+        continue;
+      }
       const file = q.pic.startsWith("File:") ? q.pic : await leadImage(q.pic);
       const info = file && await commonsInfo(file);
       if (!info) { missing[q.id] = `${q.pic}: no free picture`; continue; }

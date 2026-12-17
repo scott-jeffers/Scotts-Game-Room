@@ -14,7 +14,7 @@
 //
 // No npm dependencies (Node 20+).
 
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -874,7 +874,7 @@ async function addFacts(questions) {
   await writeFile(FACTS_FILE, JSON.stringify(keep, null, 0) + "\n");
   const dropped = new Set();
   for (const q of questions) {
-    if (q.cur) continue; // hand-written: keeps its own fact
+    if (q.cur && (!q.pk || q.ownF)) continue; // hand-written: keeps its own fact (picture packs borrow Wikipedia's when they have none)
     const raw = q.src ? String(cache[title(q.src)] || "") : "";
     const f = q.n !== 2 ? cleanFact(raw) : "";
     if (f) q.f = f; else delete q.f;
@@ -967,7 +967,7 @@ function mergeTemplate(oldQs, fresh, cap, stamp, retired) {
 }
 
 const DAILY_PICS = 4;        // most picture questions in one Daily
-export const hasPic = (q) => !!(q.img || q.ai);
+export const hasPic = (q) => !!(q.img || q.ai || q.grid);
 export function buildDaily(bankAll, daily, stamp) {
   const days = daily.days || {};
   const recent = new Set(daily.recent || []);
@@ -984,7 +984,7 @@ export function buildDaily(bankAll, daily, stamp) {
       // so the Daily stays a mix of styles now that the bank has thousands of picture questions.
       const picsLeft = pick.filter(hasPic).length < DAILY_PICS;
       const all = pool.filter((q) => q.d === d && !pick.includes(q) && (used.cat[q.c] || 0) < 2 && !used.t[q.t] && (picsLeft || !hasPic(q)));
-      const cur = all.filter((q) => q.cur);
+      const cur = all.filter((q) => q.cur && !q.pk);
       const cands = shuffle(cur.length && Math.random() < 0.5 ? cur : all).sort((a, b) => (b.liked || 0) - (a.liked || 0));
       const q = (Math.random() < 0.6 ? cands[0] : cands[Math.floor(Math.random() * Math.min(cands.length, 8))])
         || shuffle(pool.filter((x) => !pick.includes(x) && (picsLeft || !hasPic(x))))[0];
@@ -995,7 +995,11 @@ export function buildDaily(bankAll, daily, stamp) {
     const otd = bankAll.find((q) => q.otd === date.slice(5) && !recent.has(q.id));
     if (otd && pick.length >= 5) pick[5] = otd;
     pick.forEach((q) => recent.add(q.id));
-    days[date] = pick.map((q) => ({ ...q, w: pickN(q.w, q.n - 1) }));
+    days[date] = pick.map((q) => {
+      if (!q.wi) return { ...q, w: pickN(q.w, q.n - 1) };
+      const keep = pickN(q.w.map((w, i) => i), q.n - 1); // keep each wrong answer with its picture
+      return { ...q, w: keep.map((i) => q.w[i]), wi: keep.map((i) => q.wi[i]) };
+    });
   }
   return { updated: stamp, days, recent: [...recent].slice(-900) };
 }
@@ -1194,6 +1198,31 @@ export async function loadCurated(dir = CURATED) {
       out.push(strip({ id, c, t: `cur-${c}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.w.length === 1 ? 2 : 4, f: q.f, src: q.src, sort: q.sort, pic: q.pic, cur: 1 }));
     }
   }
+  // Picture packs: trivia/curated/packs/<pack>.json, one question per line, each with its category in "c".
+  // Same fields as hand-written ones, plus "grid" (4 question ids whose pictures are shown A–D, for "put in order")
+  // or "ap"/"wp" (question ids whose pictures go on the answer buttons, for "odd one out").
+  let packs = [];
+  try { packs = (await readdir(join(dir, "packs"))).filter((f) => f.endsWith(".json")).sort(); } catch {}
+  for (const f of packs) {
+    const pack = f.replace(/\.json$/, "");
+    const list = JSON.parse(await readFile(join(dir, "packs", f), "utf8"));
+    for (const q of list) {
+      const where = `curated/packs/${f} ${q.id || JSON.stringify(q).slice(0, 60)}`;
+      if (!q.id || !q.q || !q.a || !Array.isArray(q.w) || !CATS[q.c]) throw new Error(`${where}: needs id, c, q, a, w`);
+      const id = `pk-${pack}:${q.id}`;
+      if (ids.has(id)) throw new Error(`${where}: duplicate id`);
+      ids.add(id);
+      if (![1, 2, 3].includes(q.d)) throw new Error(`${where}: d must be 1, 2 or 3`);
+      if (q.w.length !== 1 && q.w.length < 3) throw new Error(`${where}: needs 1 wrong answer or at least 3`);
+      const key = (x) => String(x).trim().toLowerCase();
+      if (q.w.some((w) => key(w) === key(q.a))) throw new Error(`${where}: answer is also a wrong answer`);
+      if (new Set(q.w.map(key)).size !== q.w.length) throw new Error(`${where}: duplicate wrong answers`);
+      if (q.grid && (!Array.isArray(q.grid) || q.grid.length !== 4)) throw new Error(`${where}: grid needs 4 question ids`);
+      if (q.wp && (!q.ap || q.wp.length !== q.w.length)) throw new Error(`${where}: wp needs one picture per wrong answer, plus ap`);
+      out.push(strip({ id, c: q.c, t: `pk-${pack}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.n || (q.w.length === 1 ? 2 : 4), f: q.f, src: q.src,
+        sort: q.sort, note: q.note, pic: q.pic, grid: q.grid, ap: q.ap, wp: q.wp, z: q.z, cur: 1, pk: 1, ownF: q.f ? 1 : undefined }));
+    }
+  }
   return out;
 }
 
@@ -1208,15 +1237,27 @@ function mergeCurated(banks, curated, retired, stamp, credits = {}) {
   const added = new Map(Object.values(banks).flat().filter((q) => q.cur).map((q) => [q.id, q]));
   for (const c of Object.keys(banks)) banks[c] = banks[c].filter((q) => !q.cur);
   let noPic = 0;
+  // Pictures other questions can borrow (put in order / odd one out).
+  const picOf = new Map(curated.filter((q) => q.pic && credits[picKey(q)]).map((q) => [q.id, `/trivia/pics/${picKey(q)}.jpg`]));
   for (const q0 of curated) {
     if (retired.has(q0.id)) continue;
-    const { pic, ...q } = q0;
+    const { pic, grid, ap, wp, ...q } = q0;
     if (pic) {
       // Picture questions only go in once tools/fetch-pics.mjs has saved their picture.
       const key = picKey(q0);
       if (!credits[key]) { noPic++; continue; }
       q.img = `/trivia/pics/${key}.jpg`;
       q.ni = 1;
+    }
+    if (grid) {
+      const imgs = grid.map((id) => picOf.get(id));
+      if (!imgs.every(Boolean)) { noPic++; continue; }
+      q.grid = imgs; q.ni = 1;
+    }
+    if (ap) {
+      const imgs = [ap, ...wp].map((id) => picOf.get(id));
+      if (!imgs.every(Boolean)) { noPic++; continue; }
+      q.ai = imgs[0]; q.wi = imgs.slice(1); q.ni = 1;
     }
     const old = added.get(q.id);
     banks[q.c].push({ ...q, added: old?.added || stamp, ...(old?.liked ? { liked: 1 } : {}) });
@@ -1306,7 +1347,7 @@ async function main() {
 
   // Mark questions that can't be asked without their picture ("Which dog breed is this?").
   const IMAGE_ONLY = new Set(SOURCES.flatMap((src) => src.makers.filter((m) => m.kind === "image").map((m) => m.id)));
-  for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t) || (q.cur && q.img)) q.ni = 1; else delete q.ni; }
+  for (const qs of Object.values(banks)) for (const q of qs) { if (IMAGE_ONLY.has(q.t) || (q.cur && (q.img || q.grid || q.ai))) q.ni = 1; else delete q.ni; }
 
   // Clean-ups: labels, overlapping answers, give-aways, removed templates.
   const why = {};

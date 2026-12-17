@@ -202,3 +202,20 @@
 .tv.revealed .tv-dock { flex: 1 1 auto; min-height: 0; justify-content: flex-end; }
 .tv .fact { display: block; max-height: calc(1.35em * 3 + .8rem); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .tv .fact:not(.long) { -webkit-mask-image: none; mask-image: none; }
+
+/* Zoom-in reveal: the picture starts zoomed right in and pulls back to the whole thing. */
+.tv-img.zoom { overflow: hidden; }
+.tv-img.zoom img { animation: tvzoom linear both; animation-timing-function: cubic-bezier(.25,.1,.35,1); will-change: transform; }
+@keyframes tvzoom { from { transform: scale(5); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tv-img.zoom img { animation-timing-function: steps(5, end); } }
+
+/* "Put these in order": four pictures labelled A–D. */
+.tv-grid { flex: 1 1 0; min-height: 120px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; }
+.tv-grid.loading { background: linear-gradient(90deg, var(--panel-2), var(--line), var(--panel-2)); background-size: 200% 100%; border-radius: 12px;
+  animation: shimmer 1.2s linear infinite; }
+.tv-grid figure { position: relative; margin: 0; min-height: 0; display: flex; align-items: center; justify-content: center;
+  background: #0002; border-radius: 10px; overflow: hidden; }
+.tv-grid img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.tv-grid b { position: absolute; left: 6px; top: 6px; min-width: 1.6em; height: 1.6em; display: grid; place-items: center;
+  border-radius: 50%; background: #000b; color: #fff; font-size: .85rem; }
+.tv-grid + .tv-qtext { margin: 0; font-size: clamp(1.05rem, 2.6dvh, 1.35rem); }

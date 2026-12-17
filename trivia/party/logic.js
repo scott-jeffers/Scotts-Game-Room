@@ -26,7 +26,7 @@ export function newState(players, options = {}, bank = []) {
     picks: {}, scores: Object.fromEntries(order.map((u) => [u, 0])),
     streaks: Object.fromEntries(order.map((u) => [u, 0])),
     right: Object.fromEntries(order.map((u) => [u, 0])),
-    last: {}, limit: LIMIT,
+    last: {}, limit: LIMIT, ...(options.zoom ? { zoom: 1 } : {}),
   };
 }
 
