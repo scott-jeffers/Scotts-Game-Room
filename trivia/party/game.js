@@ -1,6 +1,6 @@
 import { startRoom } from "../../shared/room.js";
 import { sfx, toast, confetti, buzz } from "../../shared/fx.js";
-import { CATS, CAT_IDS, esc, loadCats, catPill, learnMore, preloadQ, choiceBtn, hash, initials, factLine, afterRow, bindFeedback, logEvent } from "../common.js";
+import { CATS, CAT_IDS, esc, loadCats, catPill, learnMore, preloadQ, choiceBtn, hash, initials, factLine, afterRow, bindFeedback, logEvent, qMedia } from "../common.js";
 import { newState, normalize, current, answer, allIn, reveal, next, ranking, botMove, LIMIT, REVEAL_MS } from "./logic.js";
 
 const RULES = `<h2>🎉 How to play Trivia Party</h2>
@@ -46,6 +46,7 @@ startRoom({
   rules: RULES,
   options: [
     { key: "long", label: "Marathon", help: "20 questions instead of 10." },
+    { key: "zoom", label: "🔍 Zoom-in pictures", help: "Pictures start zoomed right in and pull back over 15 seconds." },
     ...CAT_IDS.map((c, i) => ({
       key: "cat_" + c, label: `${CATS[c].emoji} ${CATS[c].name}`,
       help: i === 0 ? "Tick categories to play only those. None ticked = a mix of everything." : "",
@@ -144,7 +145,7 @@ function render(el, ctx) {
         <div class="tv-timer ${reveal ? "stopped" : ""}"><i style="transform:scaleX(${reveal ? 0 : Math.max(0, 1 - elapsed / LIMIT)})"></i></div>
         <div class="tv-qcard ${reveal ? "compact" : ""}">
           <div class="tv-meta">${catPill(q.c)}<span class="tv-secs">${reveal ? "" : Math.max(0, Math.ceil((LIMIT - elapsed) / 1000))}</span></div>
-          ${q.img && !reveal ? `<div class="tv-img"><img src="${esc(q.img)}" alt=""></div>` : ""}
+          ${!reveal ? qMedia(q, { zoom: !!s.zoom, elapsed }) : ""}
           <div class="tv-qtext ${q.q.length > 140 ? "long" : ""}">${esc(q.q)}</div>
           ${reveal ? afterRow(q) : ""}
         </div>

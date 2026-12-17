@@ -53,6 +53,8 @@ export function prepare(q, r = Math.random) {
   if (q.sort) choices = choices.sort((x, y) => +x - +y);
   const out = { id: q.id, c: q.c, d: q.d, q: q.q, choices, ans: choices.indexOf(q.a) };
   if (q.img) out.img = q.img;
+  if (q.grid) out.grid = q.grid;
+  if (q.z) out.z = q.z;
   if (q.ai && q.wi) {
     // Picture answers (e.g. two mountains): keep each picture with its label after shuffling.
     const byLabel = new Map([[q.a, q.ai], ...q.w.map((w, i) => [w, q.wi[i]])]);
@@ -79,7 +81,7 @@ export function pickSet(bank, count, { cats = null, seen = new Set(), r = Math.r
   if (fresh.length >= count * 3) pool = fresh;
   // Hand-written questions count CUR_WEIGHT times in the draw, so the generated look-up templates
   // ("Who directed…?", "Which country's flag…?") don't make up most of every game.
-  pool = pool.map((q) => [Math.pow(r() || 1e-9, 1 / (q.cur ? CUR_WEIGHT : 1)), q]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  pool = pool.map((q) => [Math.pow(r() || 1e-9, 1 / (q.cur && !q.pk ? CUR_WEIGHT : 1)), q]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   const out = [];
   const lastT = [];
   const catCount = {};
@@ -138,9 +140,36 @@ export function preload(src, ms = 4000) {
 /** Preload every picture a question uses (main image + answer pictures). Resolves true only if all loaded. */
 export async function preloadQ(q, ms = 5000) {
   if (!q) return true;
-  const all = [q.img, ...(q.ci || [])].filter(Boolean);
+  const all = [q.img, ...(q.ci || []), ...(q.grid || [])].filter(Boolean);
   const res = await Promise.all(all.map((u) => preload(u, ms)));
   return res.every(Boolean);
+}
+
+/** Zoom-in reveal: how far into the picture it starts, and how long it takes to pull back to the whole picture. */
+export const ZOOM_FROM = 5;
+export const ZOOM_MS = 15000;
+/** Where the zoom starts: the question's own spot ("z": [x%, y%]) or one picked from its id, near the middle. */
+export function zoomSpot(q) {
+  if (Array.isArray(q.z)) return q.z;
+  const h = hash(q.id || q.q);
+  return [30 + (h % 41), 30 + ((h >>> 8) % 41)];
+}
+
+/**
+ * The picture part of a question card: one picture, or four labelled A–D ("put these in order").
+ * zoom: start zoomed in on one spot and pull back over ZOOM_MS; elapsed keeps the zoom in step when the card re-renders.
+ */
+export function qMedia(q, { loading = false, zoom = false, elapsed = 0 } = {}) {
+  if (q.grid) {
+    return `<div class="tv-grid ${loading ? "loading" : ""}">${loading ? "" : q.grid.map((u, i) =>
+      `<figure><img src="${esc(u)}" alt="" draggable="false"><b>${LETTERS[i]}</b></figure>`).join("")}</div>`;
+  }
+  if (!q.img) return "";
+  if (loading) return `<div class="tv-img loading"></div>`;
+  if (!zoom) return `<div class="tv-img"><img src="${esc(q.img)}" alt=""></div>`;
+  const [x, y] = zoomSpot(q);
+  return `<div class="tv-img zoom"><img src="${esc(q.img)}" alt="" draggable="false"
+    style="transform-origin:${x}% ${y}%;animation-duration:${ZOOM_MS}ms;animation-delay:${-Math.max(0, Math.round(elapsed))}ms"></div>`;
 }
 
 /** Answer button markup shared by solo and party. extra = html appended inside the button. */
