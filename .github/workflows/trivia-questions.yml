@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: trivia-questions
+  group: trivia-questions-${{ github.ref_name == 'main' && 'main' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

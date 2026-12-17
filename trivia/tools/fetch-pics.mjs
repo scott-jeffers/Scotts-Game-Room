@@ -206,12 +206,16 @@ async function main() {
     } catch (e) { missing[q.id] = `${q.pic}: ${e.message}`; }
     await sleep(300); // be polite
   }
-  await Promise.all(Object.entries(lanes).map(async ([name, qs]) => {
-    for (const q of qs) {
-      await one(q);
-      if (++done % 200 === 0) console.log(`  … ${done}/${wanted.length} (${got} fetched, ${Object.keys(missing).length} missing)`);
-    }
-    console.log(`  lane ${name}: ${qs.length} done`);
+  // Downloads at once per source: museum CDNs and iNaturalist's photo bucket take more than Wikimedia does.
+  const WIDTH_OF = { commons: 2, sat: 3, aic: 4, cma: 4, inat: 4, shape: 1 };
+  await Promise.all(Object.entries(lanes).flatMap(([name, qs]) => {
+    const n = WIDTH_OF[name] || 2;
+    return Array.from({ length: n }, async (_, w) => {
+      for (let i = w; i < qs.length; i += n) {
+        await one(qs[i]);
+        if (++done % 200 === 0) console.log(`  … ${done}/${wanted.length} (${got} fetched, ${Object.keys(missing).length} missing)`);
+      }
+    });
   }));
   // Forget credits for pictures no question uses any more.
   const used = new Set(wanted.map(picKey));
