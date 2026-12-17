@@ -156,44 +156,49 @@ async function main() {
   const budgetMin = +(process.argv.find((a) => a.startsWith("--minutes="))?.split("=")[1] || process.env.PIC_MINUTES || 50);
   const stopAt = Date.now() + budgetMin * 60_000;
   let deferred = 0;
-  for (const q of wanted) {
+  // One lane per source, run side by side; each lane stays polite to its own host.
+  const lane = (q) => q.pic.startsWith("sat:") ? "sat" : q.pic.startsWith("shape:") ? "shape" : /^(\w+):/.test(q.pic) && !q.pic.startsWith("File:") ? q.pic.split(":")[0] : "commons";
+  const lanes = {};
+  for (const q of wanted) (lanes[lane(q)] ??= []).push(q);
+  let done = 0;
+  async function one(q) {
     const key = picKey(q);
     const out = join(PICS, `${key}.jpg`);
-    if (credits[key]?.pic === q.pic && await exists(out)) { kept++; continue; }
-    if (Date.now() > stopAt) { deferred++; continue; }
+    if (credits[key]?.pic === q.pic && await exists(out)) { kept++; return; }
+    if (Date.now() > stopAt) { deferred++; return; }
     try {
       if (q.pic.startsWith("sat:")) {
         const info = await satellite(q.pic, out);
-        if (!info) { missing[q.id] = `${q.pic}: no coordinates`; continue; }
+        if (!info) { missing[q.id] = `${q.pic}: no coordinates`; return; }
         await shrink(out);
         credits[key] = { pic: q.pic, ...info };
-        got++; continue;
+        got++; return;
       }
       if (q.pic.startsWith("shape:")) {
         const src = join(HARVEST, "shapes", q.pic.slice(6) + ".jpg");
-        if (!(await exists(src))) { missing[q.id] = `${q.pic}: not drawn`; continue; }
+        if (!(await exists(src))) { missing[q.id] = `${q.pic}: not drawn`; return; }
         await copyFile(src, out);
         credits[key] = { pic: q.pic, file: "Outline drawn from Natural Earth", author: "Natural Earth", license: "Public domain",
           licenseUrl: "https://www.naturalearthdata.com/about/terms-of-use/", page: "https://www.naturalearthdata.com/" };
-        got++; continue;
+        got++; return;
       }
       if (/^(met|aic|cma|inat|loc):/.test(q.pic)) {
         const info = await sourceInfo(q.pic);
-        if (!info) { missing[q.id] = `${q.pic}: not in harvest/sources.json`; continue; }
+        if (!info) { missing[q.id] = `${q.pic}: not in harvest/sources.json`; return; }
         const res = await fetch(info.url, { headers: { "User-Agent": UA, "AIC-User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
-        if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
+        if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; return; }
         await writeFile(out, Buffer.from(await res.arrayBuffer()));
         await shrink(out, info.crop || 0);
         credits[key] = { pic: q.pic, ...info, url: undefined, crop: undefined };
         got++;
         await sleep(q.pic.startsWith("inat:") ? 1000 : 250);
-        continue;
+        return;
       }
       const file = q.pic.startsWith("File:") ? q.pic : await leadImage(q.pic);
       const info = file && await commonsInfo(file);
-      if (!info) { missing[q.id] = `${q.pic}: no free picture`; continue; }
+      if (!info) { missing[q.id] = `${q.pic}: no free picture`; return; }
       const res = await fetch(info.url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
-      if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
+      if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; return; }
       await writeFile(out, Buffer.from(await res.arrayBuffer()));
       await shrink(out, q.crop || 0);
       credits[key] = { pic: q.pic, file: file.replace(/^File:/, ""), ...info, url: undefined };
@@ -201,6 +206,13 @@ async function main() {
     } catch (e) { missing[q.id] = `${q.pic}: ${e.message}`; }
     await sleep(300); // be polite
   }
+  await Promise.all(Object.entries(lanes).map(async ([name, qs]) => {
+    for (const q of qs) {
+      await one(q);
+      if (++done % 200 === 0) console.log(`  … ${done}/${wanted.length} (${got} fetched, ${Object.keys(missing).length} missing)`);
+    }
+    console.log(`  lane ${name}: ${qs.length} done`);
+  }));
   // Forget credits for pictures no question uses any more.
   const used = new Set(wanted.map(picKey));
   for (const k of Object.keys(credits)) if (!used.has(k)) delete credits[k];
