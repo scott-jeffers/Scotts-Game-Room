@@ -170,7 +170,23 @@ async function eox() {
   await save("eox", layers.length ? layers : [{ raw: String(xml).slice(0, 3000) }]);
 }
 
-const ALL = { met, aic, cma, inat, loc, eox };
+// Library of Congress photochroms (1890s colour photos, no known restrictions) as mirrored on Wikimedia Commons.
+async function photochrom() {
+  const out = new Map();
+  for (const term of ['photochrom LCCN', 'Photochrom Print Collection', 'Detroit Publishing photochrom']) {
+    for (let offset = 0; offset < 9500; offset += 500) {
+      const j = await get(`https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srnamespace=6&srlimit=500&sroffset=${offset}&srsearch=${encodeURIComponent(term)}`);
+      const hits = j?.query?.search || [];
+      for (const h of hits) out.set(h.title, { file: h.title, snippet: String(h.snippet || "").replace(/<[^>]+>/g, "").slice(0, 200) });
+      console.error(`  photochrom "${term}" @${offset}: ${hits.length} (total ${out.size})`);
+      if (!j?.continue) break;
+      await sleep(1000);
+    }
+  }
+  await save("photochrom", [...out.values()]);
+}
+
+const ALL = { met, aic, cma, inat, loc, eox, photochrom };
 await mkdir(OUT, { recursive: true });
 let want = process.argv.slice(2).filter((a) => ALL[a]);
 if (!want.length) {
