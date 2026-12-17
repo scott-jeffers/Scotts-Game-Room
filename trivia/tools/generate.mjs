@@ -20,7 +20,11 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA = join(HERE, "..", "data");
-const UA = "ScottsGameRoomTrivia/1.0 (https://github.com/scott-jeffers/scotts-game-room; nightly question builder)";
+// Wikimedia's User-Agent policy (https://foundation.wikimedia.org/wiki/Policy:User-Agent_policy) asks scripts to send
+// "name/version (contact) library/version", with "bot" in it so the traffic is classed as automated. Contact = site + repo.
+export const userAgent = (task) =>
+  `NightlyTableTriviaBot/1.0 (https://nightlytable.com; https://github.com/scott-jeffers/Scotts-Game-Room; ${task}) node/${process.versions.node}`;
+const UA = userAgent("nightly question builder");
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, "").split("="); return [k, v ?? true]; }));
 const SAMPLE = !!args.sample;
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
