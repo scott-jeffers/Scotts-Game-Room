@@ -23,7 +23,7 @@ const RULES = `<h2>🧠 How to play Trivia</h2>
   <li><b>📅 Daily Challenge:</b> the same 10 questions for everyone, once a day. Keep your streak alive and compare scores on today's leaderboard.</li>
   <li><b>⚡ Quick Play:</b> 10 questions from the categories you pick.</li>
   <li><b>💀 Survival:</b> keep going until you miss one. Questions get harder as you go.</li>
-  <li><b>🔍 Zoom In:</b> 10 picture questions. Each picture starts zoomed right in and slowly pulls back. Answer while it's still zoomed for up to <b>+1,000</b>.</li>
+  <li><b>🔍 Zoom In:</b> 10 picture questions. Each picture starts as an extreme close-up and slowly zooms out to show the whole thing. Guess it while it's still a close-up for up to <b>+1,000</b> bonus (the 🔍 chip counts it down).</li>
   <li><b>🎉 Party:</b> everyone in a lobby answers the same question at once. Fastest right answer scores most.</li>
 </ul>
 <p class="muted small">Questions are built automatically every night from Wikidata and Wikipedia, so there's always something new. If one looks wrong, Wikipedia probably changed — tap the Wikipedia link to check.</p>`;
@@ -94,10 +94,10 @@ async function showHub() {
           <span class="emoji">⚡</span><span class="name">Quick Play</span><span class="meta">Pick categories · 10 questions</span></button>
         <button class="mode" id="survival" style="--c1:#be123c;--c2:#4c0519">
           <span class="emoji">💀</span><span class="name">Survival</span><span class="meta">${best ? `Your best: ${best} in a row` : "One miss and you're out"}</span></button>
-        <button class="mode wide" id="zoom" style="--c1:#ea580c;--c2:#5a1d02">
-          <span class="emoji">🔍</span><span class="name">Zoom In</span><span class="meta">${loadJSON(ZOOM_KEY, 0) ? `Your best: ${fmt(loadJSON(ZOOM_KEY, 0))} pts` : "Pictures start zoomed right in · guess early for more"}</span></button>
         <a class="mode wide" href="party/" style="--c1:#0d9488;--c2:#063f3a">
           <span class="emoji">🎉</span><span class="name">Party</span><span class="meta">Play with friends in a lobby · add bots</span></a>
+        <button class="mode wide" id="zoom" style="--c1:#ea580c;--c2:#5a1d02">
+          <span class="emoji">🔍</span><span class="name">Zoom In</span><span class="meta">${loadJSON(ZOOM_KEY, 0) ? `Your best: ${fmt(loadJSON(ZOOM_KEY, 0))} pts` : "A close-up that slowly zooms out · guess it early for big points"}</span></button>
       </section>
 
       <section class="card board-card">
@@ -266,7 +266,9 @@ function startSurvival() {
 /** Zoom In: 10 single-picture questions, easy → hard, from every category. */
 function startZoom() {
   withLoading(async () => {
-    const bank = (await loadCats()).filter((q) => q.img && !q.ai && !q.grid && q.ni);
+    // Only questions where the picture IS the question ("What animal is this?"), not ones the text gives away.
+    const bank = (await loadCats()).filter((q) => q.img && !q.ai && !q.grid && q.ni && (q.pk || !q.cur) && q.q.length <= 80
+      && !["pk-outlines", "geo-map"].includes(q.t) && !(q.t === "pk-museum" && !q.id.includes(":who-")));
     const set = pickSet(bank, 14, { seen: getSeen() });
     if (set.length < 10) throw new Error("Not enough picture questions yet.");
     play({ mode: "zoom", zoom: true, title: "🔍 Zoom In", qs: set.slice(0, 10).map((q) => prepare(q)), spares: set.slice(10).map((q) => prepare(q)) });
@@ -316,9 +318,11 @@ async function nextQuestion() {
   renderQ();
   const bar = app.querySelector(".tv-timer i");
   const secs = app.querySelector(".tv-secs");
+  const chip = G.zoom ? app.querySelector(".zoom-chip") : null;
   let lastSec = null;
   const frame = () => {
     const left = Math.max(0, G.limit - (performance.now() - G.start));
+    if (chip) chip.textContent = `🔍 +${fmt(zoomPoints(true, performance.now() - G.start, 0) - 500)} bonus`;
     if (bar) bar.style.transform = `scaleX(${left / G.limit})`;
     const s = Math.ceil(left / 1000);
     if (secs && s !== lastSec) {
