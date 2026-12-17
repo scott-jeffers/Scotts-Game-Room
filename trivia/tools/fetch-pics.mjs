@@ -147,6 +147,9 @@ async function shrink(file, crop = 0) {
 }
 
 async function main() {
+  // Without ImageMagick, pictures would be committed full size (5–10× bigger). Stop instead.
+  const im = await promisify(execFile)("convert", ["-version"]).catch(() => promisify(execFile)("magick", ["-version"])).catch(() => null);
+  if (!im) throw new Error("ImageMagick (convert or magick) is needed to shrink pictures");
   await mkdir(PICS, { recursive: true });
   const credits = JSON.parse(await readFile(CREDITS, "utf8").catch(() => "{}"));
   const missing = {};
