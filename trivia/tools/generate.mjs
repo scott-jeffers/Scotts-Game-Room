@@ -874,7 +874,7 @@ async function addFacts(questions) {
   await writeFile(FACTS_FILE, JSON.stringify(keep, null, 0) + "\n");
   const dropped = new Set();
   for (const q of questions) {
-    if (q.cur && (!q.pk || q.ownF)) continue; // hand-written: keeps its own fact (picture packs borrow Wikipedia's when they have none)
+    if (q.cur && (!q.pk || q.f)) continue; // hand-written: keeps its own fact (picture packs borrow Wikipedia's when they have none)
     const raw = q.src ? String(cache[title(q.src)] || "") : "";
     const f = q.n !== 2 ? cleanFact(raw) : "";
     if (f) q.f = f; else delete q.f;
@@ -1220,7 +1220,7 @@ export async function loadCurated(dir = CURATED) {
       if (q.grid && (!Array.isArray(q.grid) || q.grid.length !== 4)) throw new Error(`${where}: grid needs 4 question ids`);
       if (q.wp && (!q.ap || q.wp.length !== q.w.length)) throw new Error(`${where}: wp needs one picture per wrong answer, plus ap`);
       out.push(strip({ id, c: q.c, t: `pk-${pack}`, d: q.d, q: q.q, a: q.a, w: q.w, n: q.n || (q.w.length === 1 ? 2 : 4), f: q.f, src: q.src,
-        sort: q.sort, note: q.note, pic: q.pic, grid: q.grid, ap: q.ap, wp: q.wp, z: q.z, cur: 1, pk: 1, ownF: q.f ? 1 : undefined }));
+        sort: q.sort, note: q.note, pic: q.pic, grid: q.grid, ap: q.ap, wp: q.wp, z: q.z, crop: q.crop, cur: 1, pk: 1 }));
     }
   }
   return out;
@@ -1241,7 +1241,7 @@ function mergeCurated(banks, curated, retired, stamp, credits = {}) {
   const picOf = new Map(curated.filter((q) => q.pic && credits[picKey(q)]).map((q) => [q.id, `/trivia/pics/${picKey(q)}.jpg`]));
   for (const q0 of curated) {
     if (retired.has(q0.id)) continue;
-    const { pic, grid, ap, wp, ...q } = q0;
+    const { pic, grid, ap, wp, crop, ...q } = q0;
     if (pic) {
       // Picture questions only go in once tools/fetch-pics.mjs has saved their picture.
       const key = picKey(q0);

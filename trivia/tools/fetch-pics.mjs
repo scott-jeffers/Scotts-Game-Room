@@ -195,7 +195,7 @@ async function main() {
       const res = await fetch(info.url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(60_000) });
       if (!res.ok) { missing[q.id] = `${q.pic}: download ${res.status}`; continue; }
       await writeFile(out, Buffer.from(await res.arrayBuffer()));
-      await shrink(out);
+      await shrink(out, q.crop || 0);
       credits[key] = { pic: q.pic, file: file.replace(/^File:/, ""), ...info, url: undefined };
       got++;
     } catch (e) { missing[q.id] = `${q.pic}: ${e.message}`; }
