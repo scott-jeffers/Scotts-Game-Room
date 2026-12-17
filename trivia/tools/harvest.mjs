@@ -47,8 +47,10 @@ async function met() {
     await sleep(300);
   }
   const out = [];
-  for (const id of ids) {
-    const o = await get(`${MET}/objects/${id}`);
+  let n = 0;
+  for (const id of [...ids].slice(0, 4000)) {
+    if (++n % 250 === 0) console.error(`  met objects ${n} (${out.length} usable)`);
+    const o = await get(`${MET}/objects/${id}`, { tries: 2 });
     await sleep(120);
     if (!o || !o.isPublicDomain || !(o.primaryImageSmall || o.primaryImage)) continue;
     out.push({ id, title: o.title, name: o.objectName, culture: o.culture, period: o.period, dynasty: o.dynasty, date: o.objectDate,

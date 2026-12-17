@@ -32,7 +32,11 @@ jobs:
           echo "request: $REQ"
           case "$REQ" in
             pics*) node trivia/tools/fetch-pics.mjs --minutes=170 ;;
-            *) node trivia/tools/harvest.mjs ;;
+            *) git config user.name "trivia-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+               for src in $REQ; do
+                 node trivia/tools/harvest.mjs $src || true
+                 git add trivia/tools/harvest && git commit -qm "Trivia: harvest $src" && (git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q) || true
+               done ;;
           esac
       - name: Fetch pictures for hand-written questions
         if: github.ref_name == 'main'
