@@ -212,7 +212,8 @@
 .zoom-chip { position: absolute; right: 8px; top: 8px; padding: .2em .6em; border-radius: 999px; background: #000c; color: #fde68a;
   font-weight: 800; font-size: .9rem; pointer-events: none; }
 .zoom-chip:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .tv-img.zoom img { animation-timing-function: steps(5, end); } }
+/* The site turns animations off for Reduce Motion, but the zoom IS the game: keep it, moving in gentle jumps instead of a glide. */
+@media (prefers-reduced-motion: reduce) { .tv-img.zoom img { animation-duration: 18000ms !important; animation-timing-function: steps(2, end); } }
 
 /* "Put these in order": four pictures labelled A–D. */
 .tv-grid { flex: 1 1 0; min-height: 120px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; }
