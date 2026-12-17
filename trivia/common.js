@@ -146,8 +146,8 @@ export async function preloadQ(q, ms = 5000) {
 }
 
 /** Zoom-in reveal: how far into the picture it starts, and how long it takes to pull back to the whole picture. */
-export const ZOOM_FROM = 5;
-export const ZOOM_MS = 15000;
+export const ZOOM_FROM = 8;
+export const ZOOM_MS = 18000;
 /** Where the zoom starts: the question's own spot ("z": [x%, y%]) or one picked from its id, near the middle. */
 export function zoomSpot(q) {
   if (Array.isArray(q.z)) return q.z;
@@ -169,7 +169,7 @@ export function qMedia(q, { loading = false, zoom = false, elapsed = 0 } = {}) {
   if (!zoom) return `<div class="tv-img"><img src="${esc(q.img)}" alt=""></div>`;
   const [x, y] = zoomSpot(q);
   return `<div class="tv-img zoom"><img src="${esc(q.img)}" alt="" draggable="false"
-    style="transform-origin:${x}% ${y}%;animation-duration:${ZOOM_MS}ms;animation-delay:${-Math.max(0, Math.round(elapsed))}ms"></div>`;
+    style="transform-origin:${x}% ${y}%;animation-duration:${ZOOM_MS}ms;animation-delay:${-Math.max(0, Math.round(elapsed))}ms"><span class="zoom-chip"></span></div>`;
 }
 
 /** Answer button markup shared by solo and party. extra = html appended inside the button. */

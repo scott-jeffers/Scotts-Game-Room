@@ -204,9 +204,14 @@
 .tv .fact:not(.long) { -webkit-mask-image: none; mask-image: none; }
 
 /* Zoom-in reveal: the picture starts zoomed right in and pulls back to the whole thing. */
-.tv-img.zoom { overflow: hidden; }
-.tv-img.zoom img { animation: tvzoom linear both; animation-timing-function: cubic-bezier(.25,.1,.35,1); will-change: transform; }
-@keyframes tvzoom { from { transform: scale(5); } to { transform: scale(1); } }
+.tv-img.zoom { overflow: hidden; position: relative; }
+.tv-img.zoom img { animation: tvzoom linear both; will-change: transform; }
+/* Stays close in for most of the clock, then opens up: the whole picture only shows near the end. */
+@keyframes tvzoom { 0% { transform: scale(8); } 30% { transform: scale(5); } 55% { transform: scale(3); }
+  75% { transform: scale(2); } 90% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.zoom-chip { position: absolute; right: 8px; top: 8px; padding: .2em .6em; border-radius: 999px; background: #000c; color: #fde68a;
+  font-weight: 800; font-size: .9rem; pointer-events: none; }
+.zoom-chip:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .tv-img.zoom img { animation-timing-function: steps(5, end); } }
 
 /* "Put these in order": four pictures labelled A–D. */
