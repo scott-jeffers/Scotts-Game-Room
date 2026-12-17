@@ -18,17 +18,30 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # TEMPORARY (branch trivia-pictures only, restored before merge): trivia/tools/harvest/REQUEST picks the job.
+      - name: Branch job
+        if: github.ref_name != 'main'
+        run: |
+          REQ=$(cat trivia/tools/harvest/REQUEST 2>/dev/null || echo pics)
+          echo "request: $REQ"
+          case "$REQ" in
+            pics*) node trivia/tools/fetch-pics.mjs --minutes=170 ;;
+            *) node trivia/tools/harvest.mjs ;;
+          esac
       - name: Fetch pictures for hand-written questions
+        if: github.ref_name == 'main'
         run: node trivia/tools/fetch-pics.mjs
       - name: Generate questions
+        if: github.ref_name == 'main'
         run: node trivia/tools/generate.mjs
       - name: Check questions
+        if: github.ref_name == 'main'
         run: node trivia/tools/test.mjs
       - name: Commit if changed
         run: |
