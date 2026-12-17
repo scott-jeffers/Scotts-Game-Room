@@ -12,7 +12,7 @@
 //
 // Picture packs (trivia/curated/packs/) can also use other free sources:
 //   "pic": "met:436535" | "aic:27992" | "cma:94979" | "inat:12345" | "loc:…"  → URL + credit from tools/harvest/sources.json
-//   "pic": "sat:Venice@12" or "sat:@45.43,12.33,12"  → Sentinel-2 cloudless 2016 view (EOX, CC BY-SA 4.0) around that spot
+//   "pic": "sat:Venice@12" or "sat:@45.43,12.33,12"  → Sentinel-2 cloudless 2016 view (EOX, CC BY 4.0) around that spot
 //   "pic": "shape:c-ITA"                              → an outline drawn from Natural Earth (public domain), tools/harvest/shapes/
 // tools/harvest/ is only needed until each picture has been fetched once; pictures already in pics/ are kept.
 import { readFile, writeFile, mkdir, access, readdir, unlink, stat } from "node:fs/promises";
@@ -74,10 +74,10 @@ async function sourceInfo(pic) {
   return SOURCES[pic] || null;
 }
 
-// Sentinel-2 cloudless 2016 by EOX (CC BY-SA 4.0), Web Mercator tiles.
+// Sentinel-2 cloudless 2016 by EOX (CC BY 4.0), Web Mercator tiles.
 const SAT_LAYER = process.env.SAT_LAYER || "s2cloudless_3857";
 const SAT_CREDIT = { author: "Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016)",
-  license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/", page: "https://s2maps.eu" };
+  license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", page: "https://s2maps.eu" };
 async function coords(title) {
   const j = await api("en.wikipedia.org", { action: "query", prop: "coordinates", titles: title, redirects: "1" });
   const c = j.query?.pages?.[0]?.coordinates?.[0];
