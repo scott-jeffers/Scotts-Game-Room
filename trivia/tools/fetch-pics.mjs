@@ -15,7 +15,7 @@
 //   "pic": "sat:Venice@12" or "sat:@45.43,12.33,12"  → Sentinel-2 cloudless 2016 view (EOX, CC BY 4.0) around that spot
 //   "pic": "shape:c-ITA"                              → an outline drawn from Natural Earth (public domain), tools/harvest/shapes/
 // tools/harvest/ is only needed until each picture has been fetched once; pictures already in pics/ are kept.
-import { readFile, writeFile, mkdir, access, readdir, unlink, stat } from "node:fs/promises";
+import { readFile, writeFile, mkdir, access, readdir, unlink, stat, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -135,15 +135,24 @@ async function shrink(file, crop = 0) {
     }
   }
   // Aim for ~70 KB; never above 100 KB (pictures live in the repo, so every byte stays in its history).
-  for (const [size, quality] of [["640x640>", "80"], ["600x600>", "72"], ["540x540>", "65"]]) {
+  for (const [size, quality] of [["640x640>", "80"], ["600x600>", "72"], ["540x540>", "65"], ["480x480>", "60"]]) {
     for (const cmd of ["magick", "convert"]) {
       try {
-        await promisify(execFile)(cmd, [file + "[0]", "-background", "white", "-flatten", "-resize", size, "-quality", quality, "-strip", "jpg:" + file]);
+        await promisify(execFile)(cmd, [file + "[0]", "-background", "white", "-flatten", "-resize", size, "-quality", quality, "-strip", "-interlace", "JPEG", "jpg:" + file]);
         break;
-      } catch (e) { if (e.code !== "ENOENT") return; }
+      } catch (e) { if (e.code !== "ENOENT") { console.warn(`  couldn't shrink ${file}: ${e.message}`); return; } }
     }
     if ((await stat(file)).size <= 100_000) return;
   }
+}
+
+/** True when a saved picture is too big or isn't really a JPEG (Commons sends PNG/GIF originals as-is). */
+async function oversized(file) {
+  if ((await stat(file)).size > 100_000) return true;
+  const head = Buffer.alloc(3);
+  const fh = await open(file, "r");
+  try { await fh.read(head, 0, 3, 0); } finally { await fh.close(); }
+  return !(head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff);
 }
 
 async function main() {
@@ -154,7 +163,7 @@ async function main() {
   const credits = JSON.parse(await readFile(CREDITS, "utf8").catch(() => "{}"));
   const missing = {};
   const wanted = (await loadCurated()).filter((q) => q.pic);
-  let got = 0, kept = 0;
+  let got = 0, kept = 0, shrunk = 0;
   // Thousands of pictures take a while: stop after a time budget and pick up the rest on the next run.
   const budgetMin = +(process.argv.find((a) => a.startsWith("--minutes="))?.split("=")[1] || process.env.PIC_MINUTES || 50);
   const stopAt = Date.now() + budgetMin * 60_000;
@@ -167,7 +176,11 @@ async function main() {
   async function one(q) {
     const key = picKey(q);
     const out = join(PICS, `${key}.jpg`);
-    if (credits[key]?.pic === q.pic && await exists(out)) { kept++; return; }
+    if (credits[key]?.pic === q.pic && await exists(out)) {
+      // Already have it: just make sure it's a small JPEG (fixes ones saved before the size limit existed).
+      if (await oversized(out)) { await shrink(out); shrunk++; }
+      kept++; return;
+    }
     if (Date.now() > stopAt) { deferred++; return; }
     try {
       if (q.pic.startsWith("sat:")) {
@@ -226,7 +239,7 @@ async function main() {
   for (const f of await readdir(PICS)) if (f.endsWith(".jpg") && !credits[f.slice(0, -4)]) await unlink(join(PICS, f));
   await writeFile(CREDITS, JSON.stringify(credits, null, 1) + "\n");
   await writeFile(MISSING, JSON.stringify(missing, null, 1) + "\n");
-  console.log(`pictures: ${wanted.length} wanted, ${kept} kept, ${got} fetched, ${Object.keys(missing).length} missing, ${deferred} left for the next run`);
+  console.log(`pictures: ${wanted.length} wanted, ${kept} kept (${shrunk} shrunk), ${got} fetched, ${Object.keys(missing).length} missing, ${deferred} left for the next run`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
