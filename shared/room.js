@@ -1,6 +1,6 @@
 // Shared lobby system: username + lobby name -> waiting room -> game.
 // Every game calls startRoom({...}) and only has to supply its rules and board.
-import { isMuted, setMuted, modal } from "./fx.js";
+import { isMuted, setMuted, modal, toast } from "./fx.js";
 import { VERSION } from "./version.js";
 import {
   db, getUser, ref, onValue, set, update, remove, get,
@@ -26,6 +26,32 @@ function optionValue(o, lobby) {
 export function cleanLobbyId(s) {
   return String(s || "").toLowerCase().trim()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+}
+
+/** A clean link that drops a friend straight into this lobby. */
+function inviteLink(lobbyId) {
+  return `${location.origin}${location.pathname}?lobby=${encodeURIComponent(lobbyId)}`;
+}
+
+/**
+ * Invite friends: the phone/iPad share sheet where there is one (Messages, AirDrop, Copy…),
+ * otherwise copy the link. Works the same in Safari and in full screen (home-screen) mode.
+ */
+async function invite(game, lobbyId, btn) {
+  const url = inviteLink(lobbyId);
+  const text = `Join me for ${game.title} on Nightly Table! Lobby: ${lobbyId}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: `${game.title} · Nightly Table`, text, url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; } // closed the sheet: nothing to do
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Invite link copied!", "gold");
+    if (btn && btn.dataset.label) { btn.textContent = "Copied!"; setTimeout(() => (btn.textContent = btn.dataset.label), 1600); }
+  } catch {
+    modal(`<h2>Invite friends</h2><p>Send them this link, or have them enter lobby name <b>${esc(lobbyId)}</b>.</p>
+      <input readonly value="${esc(url)}" onfocus="this.select()">`);
+  }
 }
 
 /** Players sorted by join time: [{uid, name, online, joinedAt}] */
@@ -56,6 +82,7 @@ export async function startRoom(game) {
   // is left exactly as before).
   const up = game.back || { href: "../", label: "Games" };
   let inside = false;
+  let lobbyNow = ""; // the lobby we're in, for the Invite button
   showJoin();
 
   function header(extra = "") {
@@ -64,6 +91,7 @@ export async function startRoom(game) {
       <a class="home" href="${back.href}" ${inside ? "data-leave" : ""} aria-label="Back to ${esc(back.label)}">‹ <span>${esc(back.label)}</span></a>
       <div class="title">${game.emoji || ""} ${esc(game.title)} ${extra}</div>
       <div class="extra">
+        ${inside && lobbyNow ? `<button class="icon invite" data-invite aria-label="Invite friends" title="Invite friends"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 11v8.5c0 .8.7 1.5 1.5 1.5h11c.8 0 1.5-.7 1.5-1.5V11"/></svg></button>` : ""}
         ${game.rules ? `<button class="icon" data-help aria-label="How to play">?</button>` : ""}
         <button class="icon" data-mute aria-label="Sound">${isMuted() ? "🔇" : "🔊"}</button>
       </div>
@@ -81,12 +109,15 @@ export async function startRoom(game) {
       return;
     }
     if (e.target.closest("[data-help]")) modal(game.rules);
+    const inv = e.target.closest("[data-invite]");
+    if (inv && lobbyNow) invite(game, lobbyNow, inv);
     const m = e.target.closest("[data-mute]");
     if (m) { setMuted(!isMuted()); m.textContent = isMuted() ? "🔇" : "🔊"; }
   });
 
   function showJoin(error = "") {
     inside = false;
+    lobbyNow = "";
     const savedName = localStorage.getItem(NAME_KEY) || "";
     root.innerHTML = `${header()}
       <main class="card join">
@@ -113,6 +144,7 @@ export async function startRoom(game) {
 
   async function enter(name, lobbyId) {
     inside = true;
+    lobbyNow = lobbyId;
     root.innerHTML = `${header()}<main class="card"><p>Connecting…</p></main>`;
     const user = await getUser();
     const uid = user.uid;
@@ -215,13 +247,12 @@ export async function startRoom(game) {
 
   function showWaiting(lobby, players, ctx) {
     document.body.classList.remove("in-game");
-    const link = location.href;
     const canStart = !ctx.spectator && players.length >= game.minPlayers;
     root.innerHTML = `${header()}
       <main class="card">
         <h2>Lobby: ${esc(ctx.lobbyId)}</h2>
-        <p class="muted">Share this link, or have friends enter lobby name <b>${esc(ctx.lobbyId)}</b>.</p>
-        <div class="share"><input readonly value="${esc(link)}"><button id="copy">Copy</button></div>
+        <button id="invite" class="primary big invite-big" data-label="Invite friends">Invite friends</button>
+        <p class="lobby-code">or have friends enter lobby name <b>${esc(ctx.lobbyId)}</b></p>
         <h3>Players (${players.length}/${game.maxPlayers})</h3>
         <ul class="players">${players.map((p) => `
           <li class="${p.online ? "" : "offline"}">
@@ -250,9 +281,8 @@ export async function startRoom(game) {
         ${ctx.spectator ? "" : `<button id="leave" class="ghost">Leave lobby</button>`}
         ${versionTag(game)}
       </main>`;
-    root.querySelector("#copy").onclick = async () => {
-      try { await navigator.clipboard.writeText(link); root.querySelector("#copy").textContent = "Copied!"; } catch {}
-    };
+    const ib = root.querySelector("#invite");
+    ib.onclick = () => invite(game, ctx.lobbyId, ib);
     root.querySelector("#start").onclick = () => ctx.restart(players);
     root.querySelectorAll("[data-level]").forEach((b) => (b.onclick = () => ctx.addBot(b.dataset.level)));
     root.querySelectorAll(".kick").forEach((b) => (b.onclick = () => ctx.removePlayer(b.dataset.id)));
